@@ -38,6 +38,7 @@ import {
   resolveBundledItemPhoto,
   resolveEffectiveItemPhoto,
 } from '../../lib/photoResolver';
+import { getOptimizedImageUrl } from '../../lib/imageOptimizer';
 import type { EditableMenuItemTarget } from '../AdminPhotoEditorModal';
 import { ConfirmDialog } from './ConfirmDialog';
 
@@ -668,7 +669,7 @@ export const AdminMenuManager: React.FC<AdminMenuManagerProps> = ({
                                   }`}
                                 >
                                   <img
-                                    src={resolved.src}
+                                    src={getOptimizedImageUrl(resolved.src, 'thumb') ?? resolved.src}
                                     alt={resolved.alt}
                                     loading="lazy"
                                     decoding="async"

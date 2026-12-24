@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion, MotionConfig } from 'framer-motion';
 import {
   DrinkMenuWheel,
@@ -7,9 +7,9 @@ import {
 } from './components/DrinkMenuWheel';
 import { ActiveCategoryStage } from './components/ActiveCategoryStage';
 import { DrinkDetailModal } from './components/DrinkDetailModal';
-import { AdminPanel } from './components/AdminPanel';
 import { WHEEL_META } from './data/wheelDrinkMenu';
 import { FOOD_WHEEL_META } from './data/wheelFoodMenu';
+import { readMenuCache, writeMenuCache } from './lib/catalogCache';
 import {
   fetchItemPhotoOverrides,
   type ItemPhotoOverridesMap,
@@ -23,6 +23,11 @@ import {
   resolveCategoryImage,
   resolveEffectiveItemPhoto,
 } from './lib/photoResolver';
+
+// Code-split the Admin Dashboard so customers never download admin/upload/auth UI bundles
+const AdminPanel = lazy(() =>
+  import('./components/AdminPanel').then((mod) => ({ default: mod.AdminPanel }))
+);
 
 type MenuTab = 'drinks' | 'food';
 
@@ -48,15 +53,21 @@ function isAdminLocation(): boolean {
 const INITIAL_LOCAL_MENU = buildLocalMenuSnapshot();
 
 export function App() {
+  const initialCache = useMemo(() => readMenuCache(), []);
+
   const [showAdmin, setShowAdmin] = useState<boolean>(() => isAdminLocation());
-  const [photoOverrides, setPhotoOverrides] = useState<ItemPhotoOverridesMap>({});
+  const [photoOverrides, setPhotoOverrides] = useState<ItemPhotoOverridesMap>(
+    () => initialCache?.overrides ?? {}
+  );
   const [catalogCategories, setCatalogCategories] = useState<CategoryRecord[]>(
-    INITIAL_LOCAL_MENU.categories
+    () => initialCache?.categories ?? INITIAL_LOCAL_MENU.categories
   );
   const [catalogItems, setCatalogItems] = useState<MenuItemRecord[]>(
-    INITIAL_LOCAL_MENU.items
+    () => initialCache?.items ?? INITIAL_LOCAL_MENU.items
   );
-  const [catalogSource, setCatalogSource] = useState<'firestore' | 'local'>('local');
+  const [catalogSource, setCatalogSource] = useState<'firestore' | 'local'>(
+    () => initialCache?.source ?? 'local'
+  );
 
   const [activeTab, setActiveTab] = useState<MenuTab>('drinks');
   const [drinkCategoryIndex, setDrinkCategoryIndex] = useState<number>(0);
@@ -66,6 +77,15 @@ export function App() {
   const [pauseSignal, setPauseSignal] = useState<number>(0);
   const [selectedItemIndex, setSelectedItemIndex] = useState<number | null>(null);
   const stageRef = useRef<HTMLElement | null>(null);
+  const overridesRef = useRef<ItemPhotoOverridesMap>(photoOverrides);
+  const categoriesRef = useRef<CategoryRecord[]>(catalogCategories);
+  const itemsRef = useRef<MenuItemRecord[]>(catalogItems);
+  const sourceRef = useRef<'firestore' | 'local'>(catalogSource);
+
+  overridesRef.current = photoOverrides;
+  categoriesRef.current = catalogCategories;
+  itemsRef.current = catalogItems;
+  sourceRef.current = catalogSource;
 
   // Sync admin view with /admin, /#admin, /#/admin, or ?admin and browser back/forward
   useEffect(() => {
@@ -84,25 +104,56 @@ export function App() {
       setCatalogCategories(snapshot.categories);
       setCatalogItems(snapshot.items);
       setCatalogSource(snapshot.source);
+      writeMenuCache({
+        categories: snapshot.categories,
+        items: snapshot.items,
+        source: snapshot.source,
+        overrides: overridesRef.current,
+      });
     } catch {
       // Keep current/local fallback catalog safely if Firestore is unreachable
     }
   }, []);
 
-  // Load saved Firestore menu catalog & photo overrides once on mount (non-blocking, bounded limit(200))
+  // Load saved Firestore menu catalog & photo overrides (stale-while-revalidate cached)
   useEffect(() => {
-    let active = true;
+    if (initialCache?.isFresh && !isAdminLocation()) {
+      return;
+    }
 
+    let active = true;
     Promise.allSettled([fetchMenuCatalog(), fetchItemPhotoOverrides()]).then(
       ([catalogRes, overridesRes]) => {
         if (!active) return;
+
+        let nextCats = categoriesRef.current;
+        let nextItems = itemsRef.current;
+        let nextSource = sourceRef.current;
+        let nextOverrides = overridesRef.current;
+        let updated = false;
+
         if (catalogRes.status === 'fulfilled') {
-          setCatalogCategories(catalogRes.value.categories);
-          setCatalogItems(catalogRes.value.items);
-          setCatalogSource(catalogRes.value.source);
+          nextCats = catalogRes.value.categories;
+          nextItems = catalogRes.value.items;
+          nextSource = catalogRes.value.source;
+          setCatalogCategories(nextCats);
+          setCatalogItems(nextItems);
+          setCatalogSource(nextSource);
+          updated = true;
         }
         if (overridesRes.status === 'fulfilled') {
-          setPhotoOverrides(overridesRes.value);
+          nextOverrides = overridesRes.value;
+          setPhotoOverrides(nextOverrides);
+          updated = true;
+        }
+
+        if (updated) {
+          writeMenuCache({
+            categories: nextCats,
+            items: nextItems,
+            source: nextSource,
+            overrides: nextOverrides,
+          });
         }
       }
     );
@@ -110,7 +161,7 @@ export function App() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [initialCache]);
 
   const handleBackToMenu = useCallback(() => {
     if (isAdminLocation()) {
@@ -122,7 +173,16 @@ export function App() {
 
   const handleOverrideSaved = useCallback(
     (lookupKey: string, entry: ItemPhotoOverridesMap[string]) => {
-      setPhotoOverrides((prev) => ({ ...prev, [lookupKey]: entry }));
+      setPhotoOverrides((prev) => {
+        const next = { ...prev, [lookupKey]: entry };
+        writeMenuCache({
+          categories: categoriesRef.current,
+          items: itemsRef.current,
+          source: sourceRef.current,
+          overrides: next,
+        });
+        return next;
+      });
     },
     []
   );
@@ -131,6 +191,12 @@ export function App() {
     setPhotoOverrides((prev) => {
       const next = { ...prev };
       delete next[lookupKey];
+      writeMenuCache({
+        categories: categoriesRef.current,
+        items: itemsRef.current,
+        source: sourceRef.current,
+        overrides: next,
+      });
       return next;
     });
   }, []);
@@ -221,17 +287,20 @@ export function App() {
 
   const handleSelectCategory = useCallback(
     (index: number, fromActiveTap = false) => {
-      const count = categories.length;
+      const list = isDrinks ? drinkWheelCategories : foodWheelCategories;
+      const count = list.length;
       if (count === 0) return;
-      const current = isDrinks ? drinkCategoryIndex : foodCategoryIndex;
-      const dir = getShortestDirection(current, index, count);
 
       if (isDrinks) {
-        setDrinkDirection(dir);
-        setDrinkCategoryIndex(index);
+        setDrinkCategoryIndex((current) => {
+          setDrinkDirection(getShortestDirection(current, index, count));
+          return index;
+        });
       } else {
-        setFoodDirection(dir);
-        setFoodCategoryIndex(index);
+        setFoodCategoryIndex((current) => {
+          setFoodDirection(getShortestDirection(current, index, count));
+          return index;
+        });
       }
       setSelectedItemIndex(null);
 
@@ -242,11 +311,11 @@ export function App() {
         }
       }
     },
-    [categories.length, drinkCategoryIndex, foodCategoryIndex, isDrinks]
+    [drinkWheelCategories, foodWheelCategories, isDrinks]
   );
 
   const handleStagePrev = useCallback(() => {
-    const count = categories.length;
+    const count = isDrinks ? drinkWheelCategories.length : foodWheelCategories.length;
     if (count === 0) return;
     setPauseSignal((n) => n + 1);
     setSelectedItemIndex(null);
@@ -257,10 +326,10 @@ export function App() {
       setFoodDirection(-1);
       setFoodCategoryIndex((curr) => (curr - 1 + count) % count);
     }
-  }, [categories.length, isDrinks]);
+  }, [drinkWheelCategories.length, foodWheelCategories.length, isDrinks]);
 
   const handleStageNext = useCallback(() => {
-    const count = categories.length;
+    const count = isDrinks ? drinkWheelCategories.length : foodWheelCategories.length;
     if (count === 0) return;
     setPauseSignal((n) => n + 1);
     setSelectedItemIndex(null);
@@ -271,7 +340,7 @@ export function App() {
       setFoodDirection(1);
       setFoodCategoryIndex((curr) => (curr + 1) % count);
     }
-  }, [categories.length, isDrinks]);
+  }, [drinkWheelCategories.length, foodWheelCategories.length, isDrinks]);
 
   const handleSelectItem = useCallback((idx: number, _item: GenericWheelItem) => {
     setPauseSignal((n) => n + 1);
@@ -285,16 +354,24 @@ export function App() {
   if (showAdmin) {
     return (
       <MotionConfig reducedMotion="user">
-        <AdminPanel
-          categories={catalogCategories}
-          items={catalogItems}
-          catalogSource={catalogSource}
-          overrides={photoOverrides}
-          onCatalogRefresh={refreshCatalog}
-          onOverrideSaved={handleOverrideSaved}
-          onOverrideDeleted={handleOverrideDeleted}
-          onBackToMenu={handleBackToMenu}
-        />
+        <Suspense
+          fallback={
+            <div className="min-h-screen bg-[var(--bbw-bg)] flex items-center justify-center text-[15px] text-[var(--bbw-cocoa)]">
+              Loading admin dashboard…
+            </div>
+          }
+        >
+          <AdminPanel
+            categories={catalogCategories}
+            items={catalogItems}
+            catalogSource={catalogSource}
+            overrides={photoOverrides}
+            onCatalogRefresh={refreshCatalog}
+            onOverrideSaved={handleOverrideSaved}
+            onOverrideDeleted={handleOverrideDeleted}
+            onBackToMenu={handleBackToMenu}
+          />
+        </Suspense>
       </MotionConfig>
     );
   }
@@ -340,7 +417,7 @@ export function App() {
                     aria-selected={selected}
                     aria-controls={`panel-${tab.id}`}
                     onClick={() => handleTabChange(tab.id)}
-                    className={`relative min-h-[44px] min-w-[116px] rounded-full px-6 text-[15px] font-bold tracking-[0.02em] transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--bbw-caramel)] focus-visible:ring-offset-2 cursor-pointer ${
+                    className={`relative min-h-[44px] min-w-[116px] rounded-full px-6 text-[15px] font-bold tracking-[0.02em] transition-colors duration-200 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--bbw-caramel)] focus-visible:ring-offset-2 cursor-pointer ${
                       selected
                         ? 'text-white'
                         : 'text-[var(--bbw-cocoa)] hover:text-[var(--bbw-ink)]'
@@ -349,7 +426,7 @@ export function App() {
                     {selected && (
                       <motion.span
                         layoutId="menu-tab-indicator"
-                        transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+                        transition={{ type: 'spring', stiffness: 420, damping: 32 }}
                         aria-hidden="true"
                         className="absolute inset-0 rounded-full bg-[var(--bbw-ink)] shadow-sm"
                       />

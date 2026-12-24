@@ -1,7 +1,9 @@
 import React, { useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ChevronLeft, ChevronRight, Coffee, UtensilsCrossed } from 'lucide-react';
+import { getOptimizedImageUrl } from '../lib/imageOptimizer';
 import type { GenericWheelCategory, GenericWheelItem } from './DrinkMenuWheel';
+import { OptimizedImage } from './OptimizedImage';
 
 interface ActiveCategoryStageProps {
   category: GenericWheelCategory;
@@ -19,25 +21,28 @@ interface ActiveCategoryStageProps {
 const stageVariants = {
   enter: (dir: number) => ({
     opacity: 0,
-    x: dir * 68,
-    rotateY: dir * -18,
-    scale: 0.96,
+    x: dir * 56,
+    y: 8,
+    rotateY: dir * -12,
+    scale: 0.97,
   }),
   center: {
     opacity: 1,
     x: 0,
+    y: 0,
     rotateY: 0,
     scale: 1,
   },
   exit: (dir: number) => ({
     opacity: 0,
-    x: dir * -68,
-    rotateY: dir * 18,
-    scale: 0.96,
+    x: dir * -48,
+    y: -4,
+    rotateY: dir * 10,
+    scale: 0.98,
   }),
 };
 
-export const ActiveCategoryStage: React.FC<ActiveCategoryStageProps> = ({
+const ActiveCategoryStageComponent: React.FC<ActiveCategoryStageProps> = ({
   category,
   activeIndex,
   totalCount,
@@ -51,18 +56,37 @@ export const ActiveCategoryStage: React.FC<ActiveCategoryStageProps> = ({
 }) => {
   const [failedImageIds, setFailedImageIds] = useState<Record<string, boolean>>({});
   const [failedThumbKeys, setFailedThumbKeys] = useState<Record<string, boolean>>({});
-  const [dragOffsetX, setDragOffsetX] = useState<number>(0);
-  const [isDragging, setIsDragging] = useState<boolean>(false);
 
+  const tiltWrapperRef = useRef<HTMLDivElement | null>(null);
+  const rafRef = useRef<number | null>(null);
   const dragStartXRef = useRef<number | null>(null);
   const dragStartYRef = useRef<number | null>(null);
+  const dragStartTimeRef = useRef<number>(0);
   const lastDragDxRef = useRef<number>(0);
   const wasDragRef = useRef<boolean>(false);
   const swipeCommittedRef = useRef<boolean>(false);
   const capturedPointerIdRef = useRef<number | null>(null);
 
-  const showImage = Boolean(category.image && !failedImageIds[category.id]);
+  const stageImageSrc = getOptimizedImageUrl(category.image, 'stage');
+  const showImage = Boolean(stageImageSrc && !failedImageIds[category.id]);
   const isCover = mediaFit === 'cover';
+
+  const applyTiltTransform = (dx: number, dragging: boolean) => {
+    const el = tiltWrapperRef.current;
+    if (!el) return;
+    if (!dragging) {
+      el.style.transition =
+        'transform 0.36s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.24s ease';
+      el.style.transform = 'translate3d(0, 0, 0) rotateY(0deg)';
+      el.style.opacity = '1';
+      return;
+    }
+    const rotY = -dx * 0.065;
+    const opacity = Math.max(0.72, 1 - Math.abs(dx) / 460);
+    el.style.transition = 'none';
+    el.style.transform = `translate3d(${dx * 0.44}px, 0, 0) rotateY(${rotY}deg)`;
+    el.style.opacity = String(opacity);
+  };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
@@ -71,11 +95,10 @@ export const ActiveCategoryStage: React.FC<ActiveCategoryStageProps> = ({
     }
     dragStartXRef.current = e.clientX;
     dragStartYRef.current = e.clientY;
+    dragStartTimeRef.current = performance.now();
     lastDragDxRef.current = 0;
     swipeCommittedRef.current = false;
     wasDragRef.current = false;
-    setDragOffsetX(0);
-    setIsDragging(false);
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -90,10 +113,9 @@ export const ActiveCategoryStage: React.FC<ActiveCategoryStageProps> = ({
         dragStartYRef.current = null;
         return;
       }
-      if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy)) {
+      if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) {
         swipeCommittedRef.current = true;
         wasDragRef.current = true;
-        setIsDragging(true);
         try {
           e.currentTarget.setPointerCapture(e.pointerId);
           capturedPointerIdRef.current = e.pointerId;
@@ -107,7 +129,12 @@ export const ActiveCategoryStage: React.FC<ActiveCategoryStageProps> = ({
 
     lastDragDxRef.current = dx;
     const clamped = Math.max(-140, Math.min(140, dx));
-    setDragOffsetX(clamped);
+    if (rafRef.current === null) {
+      rafRef.current = window.requestAnimationFrame(() => {
+        rafRef.current = null;
+        applyTiltTransform(clamped, true);
+      });
+    }
   };
 
   const finishDrag = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -120,18 +147,25 @@ export const ActiveCategoryStage: React.FC<ActiveCategoryStageProps> = ({
       capturedPointerIdRef.current = null;
     }
 
+    if (rafRef.current !== null) {
+      window.cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+
     if (dragStartXRef.current === null && !swipeCommittedRef.current) return;
 
     const dx = lastDragDxRef.current;
+    const dt = Math.max(16, performance.now() - dragStartTimeRef.current);
+    const velocity = Math.abs(dx) / dt;
     const committed = swipeCommittedRef.current;
+
     dragStartXRef.current = null;
     dragStartYRef.current = null;
     lastDragDxRef.current = 0;
     swipeCommittedRef.current = false;
-    setIsDragging(false);
-    setDragOffsetX(0);
+    applyTiltTransform(0, false);
 
-    if (committed && Math.abs(dx) > 44) {
+    if (committed && (Math.abs(dx) > 38 || (Math.abs(dx) > 20 && velocity > 0.35))) {
       if (dx < 0) {
         onNext();
       } else {
@@ -163,11 +197,6 @@ export const ActiveCategoryStage: React.FC<ActiveCategoryStageProps> = ({
     }
   };
 
-  const dragRotateY = isDragging ? -dragOffsetX * 0.08 : 0;
-  const dragOpacity = isDragging
-    ? Math.max(0.68, 1 - Math.abs(dragOffsetX) / 420)
-    : 1;
-
   const PlaceholderIcon = placeholderIcon === 'plate' ? UtensilsCrossed : Coffee;
 
   return (
@@ -181,13 +210,13 @@ export const ActiveCategoryStage: React.FC<ActiveCategoryStageProps> = ({
       onKeyDown={handleStageKeyDown}
       className="relative mx-auto w-full max-w-[540px] lg:max-w-[1060px] px-4 sm:px-6 lg:px-16 pt-5 pb-10 outline-none focus-visible:ring-2 focus-visible:ring-[var(--bbw-caramel)] rounded-2xl"
     >
-      {/* Desktop flanking arrows (mirroring the wheel) */}
+      {/* Desktop flanking arrows */}
       <button
         type="button"
         data-stage-arrow="true"
         onClick={onPrev}
         aria-label="Previous category details"
-        className="hidden lg:flex absolute left-2 top-52 -translate-y-1/2 z-20 h-11 w-11 items-center justify-center rounded-full border border-[var(--bbw-caramel)] bg-white/95 text-[var(--bbw-ink)] shadow-sm transition-all duration-200 hover:bg-[var(--bbw-soft)] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--bbw-caramel)] focus-visible:ring-offset-2 cursor-pointer"
+        className="hidden lg:flex absolute left-2 top-52 -translate-y-1/2 z-20 h-11 w-11 items-center justify-center rounded-full border border-[var(--bbw-caramel)] bg-white/95 text-[var(--bbw-ink)] shadow-sm transition-transform duration-200 hover:bg-[var(--bbw-soft)] hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--bbw-caramel)] focus-visible:ring-offset-2 cursor-pointer"
       >
         <ChevronLeft className="h-5 w-5" strokeWidth={1.75} aria-hidden="true" />
       </button>
@@ -196,7 +225,7 @@ export const ActiveCategoryStage: React.FC<ActiveCategoryStageProps> = ({
         data-stage-arrow="true"
         onClick={onNext}
         aria-label="Next category details"
-        className="hidden lg:flex absolute right-2 top-52 -translate-y-1/2 z-20 h-11 w-11 items-center justify-center rounded-full border border-[var(--bbw-caramel)] bg-white/95 text-[var(--bbw-ink)] shadow-sm transition-all duration-200 hover:bg-[var(--bbw-soft)] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--bbw-caramel)] focus-visible:ring-offset-2 cursor-pointer"
+        className="hidden lg:flex absolute right-2 top-52 -translate-y-1/2 z-20 h-11 w-11 items-center justify-center rounded-full border border-[var(--bbw-caramel)] bg-white/95 text-[var(--bbw-ink)] shadow-sm transition-transform duration-200 hover:bg-[var(--bbw-soft)] hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--bbw-caramel)] focus-visible:ring-offset-2 cursor-pointer"
       >
         <ChevronRight className="h-5 w-5" strokeWidth={1.75} aria-hidden="true" />
       </button>
@@ -216,7 +245,7 @@ export const ActiveCategoryStage: React.FC<ActiveCategoryStageProps> = ({
           data-stage-arrow="true"
           onClick={onPrev}
           aria-label="Previous category details"
-          className="flex lg:hidden absolute left-0 top-[130px] sm:top-[155px] -translate-y-1/2 z-20 h-11 w-11 items-center justify-center rounded-full border border-[var(--bbw-caramel)] bg-white/95 text-[var(--bbw-ink)] shadow-sm transition-all duration-200 hover:bg-[var(--bbw-soft)] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--bbw-caramel)] cursor-pointer"
+          className="flex lg:hidden absolute left-0 top-[130px] sm:top-[155px] -translate-y-1/2 z-20 h-11 w-11 items-center justify-center rounded-full border border-[var(--bbw-caramel)] bg-white/95 text-[var(--bbw-ink)] shadow-sm transition-transform duration-200 hover:bg-[var(--bbw-soft)] active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--bbw-caramel)] cursor-pointer"
         >
           <ChevronLeft className="h-5 w-5" strokeWidth={1.75} aria-hidden="true" />
         </button>
@@ -225,23 +254,15 @@ export const ActiveCategoryStage: React.FC<ActiveCategoryStageProps> = ({
           data-stage-arrow="true"
           onClick={onNext}
           aria-label="Next category details"
-          className="flex lg:hidden absolute right-0 top-[130px] sm:top-[155px] -translate-y-1/2 z-20 h-11 w-11 items-center justify-center rounded-full border border-[var(--bbw-caramel)] bg-white/95 text-[var(--bbw-ink)] shadow-sm transition-all duration-200 hover:bg-[var(--bbw-soft)] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--bbw-caramel)] cursor-pointer"
+          className="flex lg:hidden absolute right-0 top-[130px] sm:top-[155px] -translate-y-1/2 z-20 h-11 w-11 items-center justify-center rounded-full border border-[var(--bbw-caramel)] bg-white/95 text-[var(--bbw-ink)] shadow-sm transition-transform duration-200 hover:bg-[var(--bbw-soft)] active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--bbw-caramel)] cursor-pointer"
         >
           <ChevronRight className="h-5 w-5" strokeWidth={1.75} aria-hidden="true" />
         </button>
 
-        {/* Live drag-follow 3D tilt wrapper */}
+        {/* Zero-re-render live drag-follow 3D tilt wrapper */}
         <div
-          style={{
-            transform: isDragging
-              ? `translate3d(${dragOffsetX * 0.48}px, 0, 0) rotateY(${dragRotateY}deg)`
-              : 'translate3d(0, 0, 0) rotateY(0deg)',
-            opacity: dragOpacity,
-            transformStyle: 'preserve-3d',
-            transition: isDragging
-              ? 'none'
-              : 'transform 0.32s cubic-bezier(0.2, 0.7, 0.2, 1), opacity 0.24s ease',
-          }}
+          ref={tiltWrapperRef}
+          style={{ transformStyle: 'preserve-3d' }}
         >
           <AnimatePresence mode="wait" initial={false} custom={direction}>
             <motion.div
@@ -252,25 +273,26 @@ export const ActiveCategoryStage: React.FC<ActiveCategoryStageProps> = ({
               animate="center"
               exit="exit"
               transition={{
-                duration: 0.36,
-                ease: [0.2, 0.7, 0.2, 1],
+                duration: 0.34,
+                ease: [0.22, 1, 0.36, 1],
               }}
               style={{ transformStyle: 'preserve-3d' }}
               className="grid grid-cols-1 lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)] lg:items-start lg:gap-12"
             >
-              {/* Left / Top: 3D perspective stage matching reference sway */}
+              {/* Left / Top: 3D perspective stage */}
               <div className="lg:sticky lg:top-8 px-11 lg:px-0">
                 <div className="bbw-stage relative flex h-[260px] sm:h-[310px] lg:h-[370px] w-full items-center justify-center overflow-hidden">
-                  {showImage && category.image ? (
+                  {showImage && stageImageSrc ? (
                     <div className="relative z-10 flex h-full w-full items-center justify-center">
                       {isCover ? (
                         <div className="bbw-drink aspect-[4/3] w-[96%] max-w-[340px] overflow-hidden rounded-2xl border border-[var(--bbw-line)] bg-[var(--bbw-soft)] shadow-[0_18px_32px_-20px_rgba(43,26,18,0.45)]">
-                          <img
-                            src={category.image}
+                          <OptimizedImage
+                            src={stageImageSrc}
+                            fallbackSrc={category.image}
                             alt={category.imageAlt}
+                            loading="eager"
+                            fetchPriority="high"
                             draggable={false}
-                            decoding="async"
-                            referrerPolicy="no-referrer"
                             onError={() =>
                               setFailedImageIds((prev) => ({
                                 ...prev,
@@ -281,20 +303,25 @@ export const ActiveCategoryStage: React.FC<ActiveCategoryStageProps> = ({
                           />
                         </div>
                       ) : (
-                        <img
-                          src={category.image}
-                          alt={category.imageAlt}
-                          draggable={false}
-                          decoding="async"
-                          referrerPolicy="no-referrer"
-                          onError={() =>
-                            setFailedImageIds((prev) => ({
-                              ...prev,
-                              [category.id]: true,
-                            }))
-                          }
-                          className="bbw-drink block h-auto w-auto max-h-[250px] sm:max-h-[300px] lg:max-h-[350px] max-w-[92%] object-contain pointer-events-none select-none"
-                        />
+                        <div className="bbw-drink flex h-[240px] w-[240px] sm:h-[290px] sm:w-[290px] lg:h-[340px] lg:w-[340px] items-center justify-center">
+                          <OptimizedImage
+                            src={stageImageSrc}
+                            fallbackSrc={category.image}
+                            alt={category.imageAlt}
+                            loading="eager"
+                            fetchPriority="high"
+                            draggable={false}
+                            showSkeleton={false}
+                            onError={() =>
+                              setFailedImageIds((prev) => ({
+                                ...prev,
+                                [category.id]: true,
+                              }))
+                            }
+                            className="block h-full w-full object-contain pointer-events-none select-none"
+                            containerClassName="relative h-full w-full flex items-center justify-center"
+                          />
+                        </div>
                       )}
                     </div>
                   ) : (
@@ -314,7 +341,7 @@ export const ActiveCategoryStage: React.FC<ActiveCategoryStageProps> = ({
                 />
               </div>
 
-              {/* Right / Bottom: Category heading, verbatim description & non-clickable thumbnail menu list */}
+              {/* Right / Bottom: Category heading, description & fast thumbnail menu list */}
               <div className="pt-2 lg:pt-8">
                 <div className="border-b border-[var(--bbw-line)] pb-3.5">
                   <div className="flex items-baseline justify-between gap-4">
@@ -336,30 +363,36 @@ export const ActiveCategoryStage: React.FC<ActiveCategoryStageProps> = ({
                 >
                   {category.items.map((item: GenericWheelItem, idx) => {
                     const thumbKey = `${category.id}-${item.name}-${idx}`;
-                    const hasThumb = Boolean(item.image && !failedThumbKeys[thumbKey]);
+                    const thumbSrc = getOptimizedImageUrl(item.image, 'thumb');
+                    const hasThumb = Boolean(thumbSrc && !failedThumbKeys[thumbKey]);
                     const isContain = item.imageFit === 'contain';
+                    // Gentle capped stagger keeps transitions crisp on average phones
+                    const staggerDelayMs = Math.min(idx, 7) * 28;
 
                     return (
-                      <li key={thumbKey} className="m-0 p-0">
+                      <li
+                        key={thumbKey}
+                        className="m-0 p-0 bbw-row-in"
+                        style={{ animationDelay: `${staggerDelayMs}ms` }}
+                      >
                         <button
                           type="button"
                           onClick={() => handleSafeItemClick(idx, item)}
-                          className="group flex min-h-[54px] w-full items-center gap-3 rounded-xl px-1.5 py-1.5 text-left transition-colors duration-150 hover:bg-[var(--bbw-soft)] active:bg-[#f2e8da] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--bbw-caramel)] cursor-pointer"
+                          className="group flex min-h-[54px] w-full items-center gap-3 rounded-xl px-1.5 py-1.5 text-left transition-[background-color,transform] duration-200 ease-out hover:bg-[var(--bbw-soft)] active:scale-[0.985] active:bg-[#f2e8da] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--bbw-caramel)] cursor-pointer"
                         >
-                          {/* Small rounded thumbnail using strictly this item's own photo, or cream cup/plate placeholder */}
-                          {hasThumb && item.image ? (
+                          {/* Lightweight 168px WebP thumbnail or cream cup/plate placeholder */}
+                          {hasThumb && thumbSrc ? (
                             <div
-                              className={`h-11 w-11 sm:h-12 sm:w-12 shrink-0 overflow-hidden rounded-xl border border-[var(--bbw-line)] ${
+                              className={`h-11 w-11 sm:h-12 sm:w-12 shrink-0 overflow-hidden rounded-xl border border-[var(--bbw-line)] transition-transform duration-300 ease-out group-hover:scale-105 ${
                                 isContain ? 'bg-white p-0.5' : 'bg-[var(--bbw-soft)]'
                               }`}
                             >
-                              <img
-                                src={item.image}
+                              <OptimizedImage
+                                src={thumbSrc}
+                                fallbackSrc={item.image}
                                 alt={item.imageAlt ?? item.name}
-                                loading="lazy"
-                                decoding="async"
+                                loading={idx < 6 ? 'eager' : 'lazy'}
                                 draggable={false}
-                                referrerPolicy="no-referrer"
                                 onError={() =>
                                   setFailedThumbKeys((prev) => ({
                                     ...prev,
@@ -374,17 +407,20 @@ export const ActiveCategoryStage: React.FC<ActiveCategoryStageProps> = ({
                           ) : (
                             <div
                               aria-hidden="true"
-                              className="flex h-11 w-11 sm:h-12 sm:w-12 shrink-0 items-center justify-center rounded-xl border border-[var(--bbw-line)] bg-[var(--bbw-soft)] text-[var(--bbw-caramel)]/70"
+                              className="flex h-11 w-11 sm:h-12 sm:w-12 shrink-0 items-center justify-center rounded-xl border border-[var(--bbw-line)] bg-[var(--bbw-soft)] text-[var(--bbw-caramel)]/70 transition-transform duration-300 ease-out group-hover:scale-105"
                             >
                               <PlaceholderIcon className="h-4.5 w-4.5" strokeWidth={1.6} />
                             </div>
                           )}
 
                           <div className="flex min-w-0 flex-1 items-baseline gap-2.5">
-                            <span className="min-w-0 text-[16px] leading-[1.35] text-[var(--bbw-ink)] transition-colors group-hover:text-[#1b0e08]">
+                            <span className="min-w-0 text-[16px] leading-[1.35] text-[var(--bbw-ink)] transition-colors duration-200 group-hover:text-[var(--bbw-caramel)]">
                               {item.name}
                             </span>
-                            <i className="bbw-leader" aria-hidden="true" />
+                            <i
+                              className="bbw-leader transition-opacity duration-200 group-hover:opacity-80"
+                              aria-hidden="true"
+                            />
                             <b className="max-w-[44%] shrink-0 text-right text-[15.5px] font-bold leading-[1.35] text-[var(--bbw-ink)] tabular-nums">
                               {item.price}
                             </b>
@@ -406,3 +442,5 @@ export const ActiveCategoryStage: React.FC<ActiveCategoryStageProps> = ({
     </main>
   );
 };
+
+export const ActiveCategoryStage = React.memo(ActiveCategoryStageComponent);

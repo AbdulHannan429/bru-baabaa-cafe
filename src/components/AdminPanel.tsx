@@ -2,28 +2,35 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   onAuthStateChanged,
-  signInWithPopup,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
   signOut,
   type User,
 } from 'firebase/auth';
 import {
   ArrowLeft,
+  CheckCircle2,
   Coffee,
+  Eye,
+  EyeOff,
   Image as ImageIcon,
   LayoutDashboard,
   LogOut,
   Pencil,
   Plus,
+  RefreshCw,
   Search,
   Upload,
   UtensilsCrossed,
 } from 'lucide-react';
-import { auth, googleProvider } from '../firebase';
+import { auth } from '../firebase';
 import {
   buildItemPhotoLookupKey,
   type MenuSection,
   type PhotoFit,
 } from '../lib/itemPhotoSchema';
+import { getOptimizedImageUrl } from '../lib/imageOptimizer';
 import {
   checkUserIsAdmin,
   deleteItemPhotoOverride,
@@ -103,6 +110,16 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [isAdmin, setIsAdmin] = useState<boolean>(false);
   const [adminCheckLoading, setAdminCheckLoading] = useState<boolean>(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
+
+  // Email/Password login & Forgot Password state
+  const [authView, setAuthView] = useState<'login' | 'reset'>('login');
+  const [emailInput, setEmailInput] = useState('');
+  const [passwordInput, setPasswordInput] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [isSubmittingAuth, setIsSubmittingAuth] = useState(false);
+  const [isSendingVerification, setIsSendingVerification] = useState(false);
+  const [isRecheckingAccess, setIsRecheckingAccess] = useState(false);
 
   const [activeTab, setActiveTab] = useState<AdminTabId>('dashboard');
 
@@ -305,19 +322,141 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     [groupedFilteredRows]
   );
 
-  const handleGoogleSignIn = async () => {
+  const mapAuthErrorMessage = (err: unknown): string => {
+    const code =
+      err && typeof err === 'object' && 'code' in err
+        ? String((err as { code?: unknown }).code)
+        : '';
+    switch (code) {
+      case 'auth/invalid-credential':
+      case 'auth/wrong-password':
+      case 'auth/user-not-found':
+        return 'Incorrect email or password. Please check your credentials and try again.';
+      case 'auth/invalid-email':
+        return 'Please enter a valid email address.';
+      case 'auth/missing-password':
+        return 'Please enter your password.';
+      case 'auth/too-many-requests':
+        return 'Too many attempts. Please wait a few minutes or reset your password.';
+      case 'auth/user-disabled':
+        return 'This account has been disabled. Please contact the administrator.';
+      case 'auth/operation-not-allowed':
+        return 'Email/Password sign-in is not enabled in Firebase Authentication.';
+      case 'auth/network-request-failed':
+        return 'Network error. Please check your internet connection and try again.';
+      default:
+        return 'Unable to complete sign-in right now. Please try again.';
+    }
+  };
+
+  const handleEmailSignIn = async (e: React.FormEvent) => {
+    e.preventDefault();
     setAuthError(null);
+    setAuthNotice(null);
+
+    const cleanEmail = emailInput.trim();
+    if (!cleanEmail) {
+      setAuthError('Please enter your admin email address.');
+      return;
+    }
+    if (!passwordInput) {
+      setAuthError('Please enter your password.');
+      return;
+    }
+
+    setIsSubmittingAuth(true);
     try {
-      await signInWithPopup(auth, googleProvider);
+      await signInWithEmailAndPassword(auth, cleanEmail, passwordInput);
+      setPasswordInput('');
     } catch (err) {
-      const msg = err instanceof Error ? err.message : '';
-      if (msg.includes('popup-closed-by-user')) return;
-      setAuthError('Google sign-in could not be completed. Please try again.');
+      setAuthError(mapAuthErrorMessage(err));
+    } finally {
+      setIsSubmittingAuth(false);
+    }
+  };
+
+  const handlePasswordReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError(null);
+    setAuthNotice(null);
+
+    const cleanEmail = emailInput.trim();
+    if (!cleanEmail) {
+      setAuthError('Please enter the email address for your admin account.');
+      return;
+    }
+
+    setIsSubmittingAuth(true);
+    try {
+      await sendPasswordResetEmail(auth, cleanEmail);
+      // Neutral message avoids confirming whether an account exists
+      setAuthNotice(
+        `If an account exists for ${cleanEmail}, a password reset link has been sent. Please check your inbox and spam folder.`
+      );
+    } catch (err) {
+      const code =
+        err && typeof err === 'object' && 'code' in err
+          ? String((err as { code?: unknown }).code)
+          : '';
+      if (code === 'auth/user-not-found') {
+        setAuthNotice(
+          `If an account exists for ${cleanEmail}, a password reset link has been sent. Please check your inbox and spam folder.`
+        );
+      } else {
+        setAuthError(mapAuthErrorMessage(err));
+      }
+    } finally {
+      setIsSubmittingAuth(false);
+    }
+  };
+
+  const handleSendVerificationEmail = async () => {
+    if (!auth.currentUser) return;
+    setAuthError(null);
+    setAuthNotice(null);
+    setIsSendingVerification(true);
+    try {
+      await sendEmailVerification(auth.currentUser);
+      setAuthNotice(
+        `Verification email sent to ${auth.currentUser.email}. Open the link in your inbox, then tap “Check again”.`
+      );
+    } catch (err) {
+      setAuthError(mapAuthErrorMessage(err));
+    } finally {
+      setIsSendingVerification(false);
+    }
+  };
+
+  const handleRecheckAccess = async () => {
+    if (!auth.currentUser) return;
+    setAuthError(null);
+    setAuthNotice(null);
+    setIsRecheckingAccess(true);
+    try {
+      await auth.currentUser.reload();
+      await auth.currentUser.getIdToken(true);
+      const refreshed = auth.currentUser;
+      setUser(refreshed);
+      const allowed = await checkUserIsAdmin(refreshed);
+      setIsAdmin(allowed);
+      if (!allowed && !refreshed.emailVerified) {
+        setAuthError(
+          'Your email is not verified yet. Please click the link we emailed you and try again.'
+        );
+      }
+    } catch {
+      setAuthError('Could not recheck verification status. Please try again.');
+    } finally {
+      setIsRecheckingAccess(false);
     }
   };
 
   const handleSignOut = async () => {
     setAuthError(null);
+    setAuthNotice(null);
+    setPasswordInput('');
+    setShowPassword(false);
+    setAuthView('login');
     await signOut(auth);
   };
 
@@ -481,15 +620,183 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             Loading admin panel…
           </div>
         ) : !user ? (
-          <div className="mx-auto mt-10 max-w-[440px] rounded-3xl border border-[var(--bbw-line)] bg-[var(--bbw-soft)]/60 px-7 py-9 text-center">
-            <p className="font-playfair m-0 italic text-[16px] text-[var(--bbw-caramel)]">
-              bru baabaa
-            </p>
-            <h1 className="font-playfair m-0 mt-1 text-[30px] font-bold leading-[1.15] text-[var(--bbw-ink)]">
-              Sign in to manage menu
+          <div className="mx-auto mt-10 max-w-[440px] rounded-3xl border border-[var(--bbw-line)] bg-[var(--bbw-soft)]/60 px-7 py-9">
+            <div className="text-center">
+              <p className="font-playfair m-0 italic text-[16px] text-[var(--bbw-caramel)]">
+                bru baabaa
+              </p>
+              <h1 className="font-playfair m-0 mt-1 text-[30px] font-bold leading-[1.15] text-[var(--bbw-ink)]">
+                {authView === 'login' ? 'Admin sign in' : 'Reset password'}
+              </h1>
+              <p className="mx-auto mt-2.5 mb-6 max-w-[34ch] text-[14.5px] leading-[1.55] text-[var(--bbw-cocoa)]">
+                {authView === 'login'
+                  ? 'Sign in with your authorized admin email and password to manage the live menu.'
+                  : 'Enter your admin email address and we will send you a password reset link.'}
+              </p>
+            </div>
+
+            {authError && (
+              <p
+                role="alert"
+                className="mb-4 rounded-xl border border-[#c67b63]/45 bg-[#fdf2ee] px-3.5 py-2.5 text-[13.5px] leading-[1.45] text-[#7c2d12]"
+              >
+                {authError}
+              </p>
+            )}
+
+            {authNotice && (
+              <p
+                role="status"
+                className="mb-4 flex items-start gap-2 rounded-xl border border-[#6e8f65]/40 bg-[#f2f7f0] px-3.5 py-2.5 text-[13.5px] leading-[1.45] text-[#2f5228]"
+              >
+                <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+                <span>{authNotice}</span>
+              </p>
+            )}
+
+            {authView === 'login' ? (
+              <form onSubmit={handleEmailSignIn} className="flex flex-col gap-4" noValidate>
+                <div>
+                  <label
+                    htmlFor="admin-email-input"
+                    className="block text-[13px] font-bold tracking-[0.02em] text-[var(--bbw-ink)] mb-1.5"
+                  >
+                    Email address
+                  </label>
+                  <input
+                    id="admin-email-input"
+                    type="email"
+                    autoComplete="email"
+                    inputMode="email"
+                    required
+                    disabled={isSubmittingAuth}
+                    value={emailInput}
+                    onChange={(e) => setEmailInput(e.target.value)}
+                    placeholder="you@example.com"
+                    className="w-full min-h-[46px] rounded-xl border border-[var(--bbw-line)] bg-white px-3.5 text-[15px] text-[var(--bbw-ink)] placeholder:text-[var(--bbw-cocoa)]/50 focus:border-[var(--bbw-caramel)] focus:outline-none focus:ring-2 focus:ring-[var(--bbw-caramel)]/25 disabled:opacity-60"
+                  />
+                </div>
+
+                <div>
+                  <div className="flex items-baseline justify-between mb-1.5">
+                    <label
+                      htmlFor="admin-password-input"
+                      className="text-[13px] font-bold tracking-[0.02em] text-[var(--bbw-ink)]"
+                    >
+                      Password
+                    </label>
+                    <button
+                      type="button"
+                      disabled={isSubmittingAuth}
+                      onClick={() => {
+                        setAuthError(null);
+                        setAuthNotice(null);
+                        setAuthView('reset');
+                      }}
+                      className="text-[12.5px] font-bold text-[var(--bbw-caramel)] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--bbw-caramel)] rounded cursor-pointer"
+                    >
+                      Forgot password?
+                    </button>
+                  </div>
+                  <div className="relative">
+                    <input
+                      id="admin-password-input"
+                      type={showPassword ? 'text' : 'password'}
+                      autoComplete="current-password"
+                      required
+                      disabled={isSubmittingAuth}
+                      value={passwordInput}
+                      onChange={(e) => setPasswordInput(e.target.value)}
+                      placeholder="Enter your password"
+                      className="w-full min-h-[46px] rounded-xl border border-[var(--bbw-line)] bg-white pl-3.5 pr-12 text-[15px] text-[var(--bbw-ink)] placeholder:text-[var(--bbw-cocoa)]/50 focus:border-[var(--bbw-caramel)] focus:outline-none focus:ring-2 focus:ring-[var(--bbw-caramel)]/25 disabled:opacity-60"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      aria-pressed={showPassword}
+                      className="absolute right-1.5 top-1/2 -translate-y-1/2 flex h-9 w-9 items-center justify-center rounded-lg text-[var(--bbw-cocoa)] hover:bg-[var(--bbw-soft)] hover:text-[var(--bbw-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--bbw-caramel)] cursor-pointer"
+                    >
+                      {showPassword ? (
+                        <EyeOff className="h-4.5 w-4.5" strokeWidth={1.75} aria-hidden="true" />
+                      ) : (
+                        <Eye className="h-4.5 w-4.5" strokeWidth={1.75} aria-hidden="true" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={isSubmittingAuth}
+                  className="mt-1 inline-flex min-h-[48px] w-full items-center justify-center rounded-full bg-[var(--bbw-ink)] px-6 text-[15px] font-bold text-white transition-opacity hover:opacity-90 disabled:opacity-55 cursor-pointer"
+                >
+                  {isSubmittingAuth ? 'Signing in…' : 'Sign in'}
+                </button>
+              </form>
+            ) : (
+              <form onSubmit={handlePasswordReset} className="flex flex-col gap-4" noValidate>
+                <div>
+                  <label
+                    htmlFor="admin-reset-email-input"
+                    className="block text-[13px] font-bold tracking-[0.02em] text-[var(--bbw-ink)] mb-1.5"
+                  >
+                    Email address
+                  </label>
+                  <input
+                    id="admin-reset-email-input"
+                    type="email"
+                    autoComplete="email"
+                    inputMode="email"
+                    required
+                    disabled={isSubmittingAuth}
+                    value={emailInput}
+                    onChange={(e) => setEmailInput(e.target.value)}
+                    placeholder="you@example.com"
+                    className="w-full min-h-[46px] rounded-xl border border-[var(--bbw-line)] bg-white px-3.5 text-[15px] text-[var(--bbw-ink)] placeholder:text-[var(--bbw-cocoa)]/50 focus:border-[var(--bbw-caramel)] focus:outline-none focus:ring-2 focus:ring-[var(--bbw-caramel)]/25 disabled:opacity-60"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={isSubmittingAuth}
+                  className="mt-1 inline-flex min-h-[48px] w-full items-center justify-center rounded-full bg-[var(--bbw-ink)] px-6 text-[15px] font-bold text-white transition-opacity hover:opacity-90 disabled:opacity-55 cursor-pointer"
+                >
+                  {isSubmittingAuth ? 'Sending link…' : 'Send reset link'}
+                </button>
+
+                <button
+                  type="button"
+                  disabled={isSubmittingAuth}
+                  onClick={() => {
+                    setAuthError(null);
+                    setAuthNotice(null);
+                    setAuthView('login');
+                  }}
+                  className="inline-flex min-h-[44px] w-full items-center justify-center rounded-full border border-[var(--bbw-line)] bg-white px-5 text-[14px] font-bold text-[var(--bbw-cocoa)] hover:border-[var(--bbw-caramel)] hover:bg-[var(--bbw-soft)] cursor-pointer"
+                >
+                  Back to sign in
+                </button>
+              </form>
+            )}
+          </div>
+        ) : !isAdmin ? (
+          <div className="mx-auto mt-10 max-w-[460px] rounded-3xl border border-[var(--bbw-line)] bg-[var(--bbw-soft)]/60 px-7 py-9 text-center">
+            <h1 className="font-playfair m-0 text-[28px] font-bold leading-[1.15] text-[var(--bbw-ink)]">
+              {!user.emailVerified ? 'Verify your email' : 'Admin access required'}
             </h1>
-            <p className="mx-auto mt-3 mb-6 max-w-[34ch] text-[14.5px] leading-[1.55] text-[var(--bbw-cocoa)]">
-              Manage categories, items, prices, descriptions, and photos. Changes reflect on the live menu right away.
+            <p className="mx-auto mt-3 mb-5 text-[14.5px] leading-[1.55] text-[var(--bbw-cocoa)]">
+              {!user.emailVerified ? (
+                <>
+                  Signed in as <span className="font-bold text-[var(--bbw-ink)]">{user.email}</span>.
+                  Admin access requires a verified email address before editing the menu.
+                </>
+              ) : (
+                <>
+                  Signed in as <span className="font-bold text-[var(--bbw-ink)]">{user.email}</span>.
+                  This account does not have permission to edit the menu.
+                </>
+              )}
             </p>
             {authError && (
               <p
@@ -499,33 +806,44 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 {authError}
               </p>
             )}
-            <button
-              type="button"
-              onClick={handleGoogleSignIn}
-              className="inline-flex min-h-[48px] w-full items-center justify-center rounded-full bg-[var(--bbw-ink)] px-6 text-[15px] font-bold text-white transition-opacity hover:opacity-90 cursor-pointer"
-            >
-              Sign in with Google
-            </button>
-          </div>
-        ) : !isAdmin ? (
-          <div className="mx-auto mt-10 max-w-[460px] rounded-3xl border border-[var(--bbw-line)] bg-[var(--bbw-soft)]/60 px-7 py-9 text-center">
-            <h1 className="font-playfair m-0 text-[28px] font-bold leading-[1.15] text-[var(--bbw-ink)]">
-              Admin access required
-            </h1>
-            <p className="mx-auto mt-3 mb-6 text-[14.5px] leading-[1.55] text-[var(--bbw-cocoa)]">
-              Signed in as <span className="font-bold text-[var(--bbw-ink)]">{user.email}</span>.
-              This account does not have permission to edit the menu.
-            </p>
-            {authError && (
-              <p role="alert" className="mb-4 text-[13.5px] text-[#8a3a22]">
-                {authError}
+            {authNotice && (
+              <p
+                role="status"
+                className="mb-4 rounded-xl border border-[#6e8f65]/40 bg-[#f2f7f0] px-3.5 py-2.5 text-[13.5px] text-[#2f5228]"
+              >
+                {authNotice}
               </p>
             )}
             <div className="flex flex-wrap justify-center gap-2.5">
+              {!user.emailVerified && (
+                <>
+                  <button
+                    type="button"
+                    disabled={isSendingVerification}
+                    onClick={handleSendVerificationEmail}
+                    className="inline-flex min-h-[44px] items-center justify-center rounded-full bg-[var(--bbw-ink)] px-5 text-[14px] font-bold text-white transition-opacity hover:opacity-90 disabled:opacity-55 cursor-pointer"
+                  >
+                    {isSendingVerification ? 'Sending…' : 'Send verification email'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isRecheckingAccess}
+                    onClick={handleRecheckAccess}
+                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full border border-[var(--bbw-caramel)] bg-white px-5 text-[14px] font-bold text-[var(--bbw-ink)] hover:bg-[var(--bbw-soft)] disabled:opacity-55 cursor-pointer"
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 ${isRecheckingAccess ? 'animate-spin' : ''}`} aria-hidden="true" />
+                    <span>{isRecheckingAccess ? 'Checking…' : 'Check again'}</span>
+                  </button>
+                </>
+              )}
               <button
                 type="button"
                 onClick={handleSignOut}
-                className="inline-flex min-h-[44px] items-center justify-center rounded-full bg-[var(--bbw-ink)] px-6 text-[14px] font-bold text-white transition-opacity hover:opacity-90 cursor-pointer"
+                className={`inline-flex min-h-[44px] items-center justify-center rounded-full px-6 text-[14px] font-bold transition-colors cursor-pointer ${
+                  !user.emailVerified
+                    ? 'border border-[var(--bbw-line)] bg-white text-[var(--bbw-cocoa)] hover:bg-[var(--bbw-soft)]'
+                    : 'bg-[var(--bbw-ink)] text-white hover:opacity-90'
+                }`}
               >
                 Switch account
               </button>
@@ -796,7 +1114,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                     }`}
                                   >
                                     <img
-                                      src={row.effectiveSrc}
+                                      src={getOptimizedImageUrl(row.effectiveSrc, 'thumb') ?? row.effectiveSrc}
                                       alt={row.effectiveAlt}
                                       loading="lazy"
                                       decoding="async"

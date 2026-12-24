@@ -1,5 +1,10 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider } from 'firebase/auth';
+import {
+  browserLocalPersistence,
+  getAuth,
+  GoogleAuthProvider,
+  setPersistence,
+} from 'firebase/auth';
 import {
   doc,
   getDocFromServer,
@@ -30,6 +35,11 @@ function createFirestoreInstance(): Firestore {
 
 export const db = createFirestoreInstance();
 export const auth = getAuth(app);
+if (typeof window !== 'undefined') {
+  void setPersistence(auth, browserLocalPersistence).catch(() => {
+    // Fall back silently to Firebase Auth's default persistence if storage is blocked
+  });
+}
 export const googleProvider = new GoogleAuthProvider();
 
 export enum OperationType {
@@ -124,5 +134,3 @@ export async function testConnection(): Promise<void> {
     }
   }
 }
-
-void testConnection();

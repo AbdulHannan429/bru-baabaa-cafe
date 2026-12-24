@@ -2,7 +2,12 @@ import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ChevronLeft, ChevronRight, Coffee, UtensilsCrossed, X } from 'lucide-react';
 import { formatDrinkDisplayPrice } from '../data/wheelDrinkMenu';
+import {
+  getOptimizedImageUrl,
+  getThumbPlaceholderUrl,
+} from '../lib/imageOptimizer';
 import type { GenericWheelCategory } from './DrinkMenuWheel';
+import { OptimizedImage } from './OptimizedImage';
 
 interface DrinkDetailModalProps {
   category: GenericWheelCategory | null;
@@ -85,7 +90,7 @@ const PriceDisplay: React.FC<{ price: string }> = ({ price }) => {
   );
 };
 
-export const DrinkDetailModal: React.FC<DrinkDetailModalProps> = ({
+const DrinkDetailModalComponent: React.FC<DrinkDetailModalProps> = ({
   category,
   drinkIndex,
   onClose,
@@ -134,8 +139,9 @@ export const DrinkDetailModal: React.FC<DrinkDetailModalProps> = ({
     };
   }, [category, drinkIndex, isOpen, onChangeDrink, onClose]);
 
-  // Strictly use ONLY this item's own unique photo — never the category image or another item's photo
-  const activePhotoSrc = item?.image ?? null;
+  const rawPhotoSrc = item?.image ?? null;
+  const activePhotoSrc = getOptimizedImageUrl(rawPhotoSrc, 'popup');
+  const thumbPlaceholderSrc = getThumbPlaceholderUrl(rawPhotoSrc);
   const activePhotoAlt = item?.imageAlt ?? item?.name ?? '';
   const hasPhoto = Boolean(activePhotoSrc && !imageFailed);
   const isContain = item?.imageFit === 'contain';
@@ -149,19 +155,19 @@ export const DrinkDetailModal: React.FC<DrinkDetailModalProps> = ({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.22 }}
+          transition={{ duration: 0.22, ease: 'easeOut' }}
           onClick={onClose}
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#2b1a12]/45 p-0 sm:p-6 backdrop-blur-[2px]"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#2b1a12]/48 p-0 sm:p-6 backdrop-blur-[3px]"
           role="dialog"
           aria-modal="true"
           aria-labelledby="drink-detail-title"
         >
           <motion.div
             key="drink-modal-panel"
-            initial={{ opacity: 0, y: 28, scale: 0.98 }}
+            initial={{ opacity: 0, y: 30, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 18, scale: 0.98 }}
-            transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+            exit={{ opacity: 0, y: 20, scale: 0.97 }}
+            transition={{ type: 'spring', stiffness: 360, damping: 30, mass: 0.9 }}
             onClick={(e) => e.stopPropagation()}
             className="relative w-full max-w-[460px] max-h-[92vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl border border-[var(--bbw-line)] bg-white px-6 pt-5 pb-6 shadow-2xl"
             style={{ paddingBottom: 'max(1.5rem, env(safe-area-inset-bottom, 0px))' }}
@@ -181,75 +187,87 @@ export const DrinkDetailModal: React.FC<DrinkDetailModalProps> = ({
                 type="button"
                 onClick={onClose}
                 aria-label="Close details"
-                className="flex h-10 w-10 items-center justify-center rounded-full border border-[var(--bbw-line)] bg-white text-[var(--bbw-ink)] transition-colors hover:border-[var(--bbw-caramel)] hover:bg-[var(--bbw-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--bbw-caramel)] cursor-pointer"
+                className="flex h-10 w-10 items-center justify-center rounded-full border border-[var(--bbw-line)] bg-white text-[var(--bbw-ink)] transition-[background-color,border-color,transform] duration-200 hover:border-[var(--bbw-caramel)] hover:bg-[var(--bbw-soft)] active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--bbw-caramel)] cursor-pointer"
               >
                 <X className="h-4.5 w-4.5" strokeWidth={1.75} aria-hidden="true" />
               </button>
             </div>
 
-            {hasPhoto && activePhotoSrc ? (
-              <>
-                {/* Item's own unique photo */}
-                <div
-                  className={`my-5 overflow-hidden rounded-2xl border border-[var(--bbw-line)] ${
-                    isContain
-                      ? 'bg-white aspect-square max-h-[300px] mx-auto p-1.5'
-                      : 'bg-[var(--bbw-soft)] aspect-[4/3]'
-                  }`}
-                >
-                  <img
-                    src={activePhotoSrc}
-                    alt={activePhotoAlt}
-                    decoding="async"
-                    referrerPolicy="no-referrer"
-                    onError={() => setImageFailed(true)}
-                    className={`block h-full w-full select-none ${
-                      isContain ? 'object-contain' : 'object-cover'
-                    }`}
-                  />
-                </div>
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.div
+                key={`${category.id}-${drinkIndex}`}
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+              >
+                {hasPhoto && activePhotoSrc ? (
+                  <>
+                    {/* Crisp WebP/Cloudinary photo with instant cached-thumb placeholder */}
+                    <div
+                      className={`my-5 overflow-hidden rounded-2xl border border-[var(--bbw-line)] ${
+                        isContain
+                          ? 'bg-white aspect-square max-h-[300px] mx-auto p-1.5'
+                          : 'bg-[var(--bbw-soft)] aspect-[4/3]'
+                      }`}
+                    >
+                      <OptimizedImage
+                        src={activePhotoSrc}
+                        fallbackSrc={rawPhotoSrc}
+                        placeholderSrc={thumbPlaceholderSrc}
+                        alt={activePhotoAlt}
+                        loading="eager"
+                        fetchPriority="high"
+                        onError={() => setImageFailed(true)}
+                        className={`block h-full w-full select-none ${
+                          isContain ? 'object-contain' : 'object-cover'
+                        }`}
+                      />
+                    </div>
 
-                <div className="text-center">
-                  <h3
-                    id="drink-detail-title"
-                    className="font-playfair m-0 text-[28px] sm:text-[30px] font-bold leading-[1.15] text-[var(--bbw-ink)]"
-                  >
-                    {item.name}
-                  </h3>
-                  <PriceDisplay price={item.price} />
-                  <p className="mx-auto mt-3.5 mb-0 max-w-[36ch] text-[15px] leading-[1.55] text-[var(--bbw-cocoa)]">
-                    {item.description?.trim() || category.description}
-                  </p>
-                </div>
-              </>
-            ) : (
-              /* Clean cream placeholder card when this item does not have its own unique photo yet */
-              <div className="my-5 rounded-2xl border border-[var(--bbw-line)] bg-[var(--bbw-soft)] px-6 py-9 text-center">
-                <div
-                  aria-hidden="true"
-                  className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full border border-[var(--bbw-line)] bg-white text-[var(--bbw-caramel)]/80"
-                >
-                  <PlaceholderIcon className="h-6 w-6" strokeWidth={1.6} />
-                </div>
-                <p className="font-playfair m-0 italic text-[14.5px] text-[var(--bbw-caramel)]">
-                  {category.title}
-                </p>
-                <div
-                  aria-hidden="true"
-                  className="mx-auto my-3.5 h-px w-10 bg-[var(--bbw-caramel)]/45"
-                />
-                <h3
-                  id="drink-detail-title"
-                  className="font-playfair m-0 text-[28px] sm:text-[30px] font-bold leading-[1.15] text-[var(--bbw-ink)]"
-                >
-                  {item.name}
-                </h3>
-                <PriceDisplay price={item.price} />
-                <p className="mx-auto mt-4 mb-0 max-w-[32ch] text-[14.5px] leading-[1.55] text-[var(--bbw-cocoa)]">
-                  {item.description?.trim() || category.description}
-                </p>
-              </div>
-            )}
+                    <div className="text-center">
+                      <h3
+                        id="drink-detail-title"
+                        className="font-playfair m-0 text-[28px] sm:text-[30px] font-bold leading-[1.15] text-[var(--bbw-ink)]"
+                      >
+                        {item.name}
+                      </h3>
+                      <PriceDisplay price={item.price} />
+                      <p className="mx-auto mt-3.5 mb-0 max-w-[36ch] text-[15px] leading-[1.55] text-[var(--bbw-cocoa)]">
+                        {item.description?.trim() || category.description}
+                      </p>
+                    </div>
+                  </>
+                ) : (
+                  /* Clean cream placeholder card when this item does not have its own unique photo yet */
+                  <div className="my-5 rounded-2xl border border-[var(--bbw-line)] bg-[var(--bbw-soft)] px-6 py-9 text-center">
+                    <div
+                      aria-hidden="true"
+                      className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full border border-[var(--bbw-line)] bg-white text-[var(--bbw-caramel)]/80"
+                    >
+                      <PlaceholderIcon className="h-6 w-6" strokeWidth={1.6} />
+                    </div>
+                    <p className="font-playfair m-0 italic text-[14.5px] text-[var(--bbw-caramel)]">
+                      {category.title}
+                    </p>
+                    <div
+                      aria-hidden="true"
+                      className="mx-auto my-3.5 h-px w-10 bg-[var(--bbw-caramel)]/45"
+                    />
+                    <h3
+                      id="drink-detail-title"
+                      className="font-playfair m-0 text-[28px] sm:text-[30px] font-bold leading-[1.15] text-[var(--bbw-ink)]"
+                    >
+                      {item.name}
+                    </h3>
+                    <PriceDisplay price={item.price} />
+                    <p className="mx-auto mt-4 mb-0 max-w-[32ch] text-[14.5px] leading-[1.55] text-[var(--bbw-cocoa)]">
+                      {item.description?.trim() || category.description}
+                    </p>
+                  </div>
+                )}
+              </motion.div>
+            </AnimatePresence>
 
             {/* Prev / Next item controls inside category */}
             {totalItems > 1 && (
@@ -258,7 +276,7 @@ export const DrinkDetailModal: React.FC<DrinkDetailModalProps> = ({
                   type="button"
                   onClick={() => onChangeDrink((drinkIndex - 1 + totalItems) % totalItems)}
                   aria-label={`Previous ${itemNoun} in category`}
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-[var(--bbw-line)] px-4 text-[14px] font-bold text-[var(--bbw-ink)] transition-colors hover:border-[var(--bbw-caramel)] hover:bg-[var(--bbw-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--bbw-caramel)] cursor-pointer"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-[var(--bbw-line)] px-4 text-[14px] font-bold text-[var(--bbw-ink)] transition-[background-color,border-color,transform] duration-200 hover:border-[var(--bbw-caramel)] hover:bg-[var(--bbw-soft)] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--bbw-caramel)] cursor-pointer"
                 >
                   <ChevronLeft className="h-4 w-4" aria-hidden="true" />
                   <span>Previous</span>
@@ -270,7 +288,7 @@ export const DrinkDetailModal: React.FC<DrinkDetailModalProps> = ({
                   type="button"
                   onClick={() => onChangeDrink((drinkIndex + 1) % totalItems)}
                   aria-label={`Next ${itemNoun} in category`}
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-[var(--bbw-line)] px-4 text-[14px] font-bold text-[var(--bbw-ink)] transition-colors hover:border-[var(--bbw-caramel)] hover:bg-[var(--bbw-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--bbw-caramel)] cursor-pointer"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-[var(--bbw-line)] px-4 text-[14px] font-bold text-[var(--bbw-ink)] transition-[background-color,border-color,transform] duration-200 hover:border-[var(--bbw-caramel)] hover:bg-[var(--bbw-soft)] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--bbw-caramel)] cursor-pointer"
                 >
                   <span>Next</span>
                   <ChevronRight className="h-4 w-4" aria-hidden="true" />
@@ -283,3 +301,5 @@ export const DrinkDetailModal: React.FC<DrinkDetailModalProps> = ({
     </AnimatePresence>
   );
 };
+
+export const DrinkDetailModal = React.memo(DrinkDetailModalComponent);

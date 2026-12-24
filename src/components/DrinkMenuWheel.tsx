@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Pause, Play } from 'lucide-react';
 import type { WheelCategory } from '../data/wheelDrinkMenu';
 import { WHEEL_META } from '../data/wheelDrinkMenu';
+import { getOptimizedImageUrl } from '../lib/imageOptimizer';
+import { OptimizedImage } from './OptimizedImage';
 
 export interface GenericWheelItem {
   name: string;
@@ -84,7 +86,7 @@ function computeGeometry(viewportWidth: number, count: number): WheelGeometry {
     };
   }
 
-  // Matches reference HTML exact proportions on mobile (120x190, R=round(60/tan(pi/N)))
+  // Matches exact proportions on mobile (120x190, R=round(60/tan(pi/N)))
   // and scales gently with clean spacing on tablet/desktop viewports.
   if (viewportWidth >= 1024) {
     const cardWidth = 144;
@@ -129,7 +131,7 @@ function getPrefersReducedMotion(): boolean {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
-export const DrinkMenuWheel: React.FC<DrinkMenuWheelProps> = ({
+const DrinkMenuWheelComponent: React.FC<DrinkMenuWheelProps> = ({
   categories,
   activeIndex,
   onSelect,
@@ -141,29 +143,46 @@ export const DrinkMenuWheel: React.FC<DrinkMenuWheelProps> = ({
   pauseSignal = 0,
 }) => {
   const count = categories.length;
-  const step = 360 / count;
+  const step = 360 / Math.max(count, 1);
 
   const [geometry, setGeometry] = useState<WheelGeometry>(() =>
     computeGeometry(typeof window !== 'undefined' ? window.innerWidth : 390, count)
   );
   const [angle, setAngle] = useState<number>(activeIndex * step);
-  const [dragOffsetDeg, setDragOffsetDeg] = useState<number>(0);
-  const [isDragging, setIsDragging] = useState<boolean>(false);
   const [autoPlayEnabled, setAutoPlayEnabled] = useState<boolean>(true);
   const [isHovered, setIsHovered] = useState<boolean>(false);
   const [reducedMotion, setReducedMotion] = useState<boolean>(getPrefersReducedMotion);
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
 
+  const ringRef = useRef<HTMLDivElement | null>(null);
+  const angleRef = useRef<number>(angle);
+  const radiusRef = useRef<number>(geometry.radius);
+  const isDraggingRef = useRef<boolean>(false);
+  const rafRef = useRef<number | null>(null);
   const prevIndexRef = useRef<number>(activeIndex);
   const pausedUntilRef = useRef<number>(0);
   const dragStartXRef = useRef<number | null>(null);
   const dragStartYRef = useRef<number | null>(null);
+  const dragStartTimeRef = useRef<number>(0);
   const lastDragDeltaRef = useRef<number>(0);
   const wasDragRef = useRef<boolean>(false);
-  const sceneRef = useRef<HTMLDivElement | null>(null);
+  const activeIndexRef = useRef<number>(activeIndex);
+
+  angleRef.current = angle;
+  radiusRef.current = geometry.radius;
+  activeIndexRef.current = activeIndex;
 
   const bumpPause = useCallback(() => {
     pausedUntilRef.current = Date.now() + 8000;
+  }, []);
+
+  // Cancel any pending rAF on unmount
+  useEffect(() => {
+    return () => {
+      if (rafRef.current !== null) {
+        window.cancelAnimationFrame(rafRef.current);
+      }
+    };
   }, []);
 
   // Pause auto-rotation when the synced lower stage is swiped or stepped via arrows
@@ -173,13 +192,21 @@ export const DrinkMenuWheel: React.FC<DrinkMenuWheelProps> = ({
     }
   }, [bumpPause, pauseSignal]);
 
-  // Track viewport resize for responsive 3D cylinder geometry
+  // Debounced viewport resize handler for responsive 3D cylinder geometry
   useEffect(() => {
+    let resizeRaf: number | null = null;
     const handleResize = () => {
-      setGeometry(computeGeometry(window.innerWidth, count));
+      if (resizeRaf !== null) return;
+      resizeRaf = window.requestAnimationFrame(() => {
+        resizeRaf = null;
+        setGeometry(computeGeometry(window.innerWidth, count));
+      });
     };
     window.addEventListener('resize', handleResize, { passive: true });
-    return () => window.removeEventListener('resize', handleResize);
+    return () => {
+      window.removeEventListener('resize', handleResize);
+      if (resizeRaf !== null) window.cancelAnimationFrame(resizeRaf);
+    };
   }, [count]);
 
   // Listen to reduced-motion preference changes
@@ -201,38 +228,49 @@ export const DrinkMenuWheel: React.FC<DrinkMenuWheelProps> = ({
     prevIndexRef.current = activeIndex;
   }, [activeIndex, count, step]);
 
+  // Apply direct DOM transform without triggering React re-renders during drag
+  const scheduleRingTransform = useCallback((degOffset: number) => {
+    if (rafRef.current !== null) return;
+    rafRef.current = window.requestAnimationFrame(() => {
+      rafRef.current = null;
+      if (!ringRef.current) return;
+      const effectiveAngle = angleRef.current + degOffset;
+      ringRef.current.style.transform = `translateZ(${-radiusRef.current}px) rotateY(${-effectiveAngle}deg)`;
+    });
+  }, []);
+
   const goPrev = useCallback(() => {
     bumpPause();
-    onSelect((activeIndex - 1 + count) % count, false);
-  }, [activeIndex, bumpPause, count, onSelect]);
+    onSelect((activeIndexRef.current - 1 + count) % count, false);
+  }, [bumpPause, count, onSelect]);
 
   const goNext = useCallback(() => {
     bumpPause();
-    onSelect((activeIndex + 1) % count, false);
-  }, [activeIndex, bumpPause, count, onSelect]);
+    onSelect((activeIndexRef.current + 1) % count, false);
+  }, [bumpPause, count, onSelect]);
 
-  // Auto-rotate every 4.5s when enabled and idle (matching reference behavior)
+  // Auto-rotate every 4.5s when enabled and idle
   useEffect(() => {
-    if (reducedMotion || !autoPlayEnabled || pausedByModal || isHovered || isDragging) {
+    if (reducedMotion || !autoPlayEnabled || pausedByModal || isHovered) {
       return;
     }
     const timer = window.setInterval(() => {
-      if (Date.now() > pausedUntilRef.current && !document.hidden) {
+      if (!isDraggingRef.current && Date.now() > pausedUntilRef.current && !document.hidden) {
         onSelect((prevIndexRef.current + 1) % count, false);
       }
     }, 4500);
     return () => window.clearInterval(timer);
-  }, [autoPlayEnabled, count, isDragging, isHovered, onSelect, pausedByModal, reducedMotion]);
+  }, [autoPlayEnabled, count, isHovered, onSelect, pausedByModal, reducedMotion]);
 
-  // Pointer drag / swipe handling with live subtle rotation feedback
+  // Zero-re-render pointer drag / swipe handling with flick velocity sensitivity
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     dragStartXRef.current = e.clientX;
     dragStartYRef.current = e.clientY;
+    dragStartTimeRef.current = performance.now();
     lastDragDeltaRef.current = 0;
     wasDragRef.current = false;
-    setIsDragging(false);
-    setDragOffsetDeg(0);
+    isDraggingRef.current = false;
     bumpPause();
   };
 
@@ -241,42 +279,66 @@ export const DrinkMenuWheel: React.FC<DrinkMenuWheelProps> = ({
     const dx = e.clientX - dragStartXRef.current;
     const dy = e.clientY - dragStartYRef.current;
 
-    // Ignore predominantly vertical scrolling gestures on mobile
-    if (!isDragging && Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > 10) {
+    // Preserve native vertical page scrolling on mobile
+    if (!isDraggingRef.current && Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > 10) {
       dragStartXRef.current = null;
       dragStartYRef.current = null;
       return;
     }
 
-    if (Math.abs(dx) > 8) {
-      wasDragRef.current = true;
-      setIsDragging(true);
+    if (Math.abs(dx) > 6) {
+      if (!isDraggingRef.current) {
+        isDraggingRef.current = true;
+        wasDragRef.current = true;
+        ringRef.current?.classList.add('bbw-ring-dragging');
+      }
     }
+
+    if (!isDraggingRef.current) return;
     lastDragDeltaRef.current = dx;
-    const degPerPx = step / Math.max(geometry.cardWidth * 0.9, 100);
-    setDragOffsetDeg(Math.max(-step * 1.4, Math.min(step * 1.4, -dx * degPerPx)));
+    const degPerPx = step / Math.max(geometry.cardWidth * 0.85, 96);
+    const clampedOffset = Math.max(-step * 1.6, Math.min(step * 1.6, -dx * degPerPx));
+    scheduleRingTransform(clampedOffset);
   };
 
   const finishDrag = () => {
     if (dragStartXRef.current === null) return;
     const dx = lastDragDeltaRef.current;
+    const dt = Math.max(16, performance.now() - dragStartTimeRef.current);
+    const velocity = Math.abs(dx) / dt; // px per ms
+
     dragStartXRef.current = null;
     dragStartYRef.current = null;
     lastDragDeltaRef.current = 0;
-    setIsDragging(false);
-    setDragOffsetDeg(0);
 
-    if (Math.abs(dx) > 40) {
+    if (rafRef.current !== null) {
+      window.cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+
+    if (isDraggingRef.current) {
+      isDraggingRef.current = false;
+      ringRef.current?.classList.remove('bbw-ring-dragging');
+    }
+
+    // Trigger turn on either a solid swipe (>34px) or a quick light flick
+    const shouldTurn = Math.abs(dx) > 34 || (Math.abs(dx) > 18 && velocity > 0.35);
+
+    if (shouldTurn) {
       bumpPause();
-      if (dx < 0) {
-        onSelect((activeIndex + 1) % count, false);
-      } else {
-        onSelect((activeIndex - 1 + count) % count, false);
-      }
+      // Fast wide swipe can advance cleanly by 2 cards if velocity is high
+      const stepsToMove = Math.abs(dx) > 180 && velocity > 0.65 && count >= 6 ? 2 : 1;
+      const dir = dx < 0 ? 1 : -1;
+      const nextIdx = (activeIndexRef.current + dir * stepsToMove + count) % count;
+      onSelect(nextIdx, false);
       window.setTimeout(() => {
         wasDragRef.current = false;
       }, 60);
     } else {
+      // Snap cleanly back to the resting angle
+      if (ringRef.current) {
+        ringRef.current.style.transform = `translateZ(${-radiusRef.current}px) rotateY(${-angleRef.current}deg)`;
+      }
       wasDragRef.current = false;
     }
   };
@@ -297,8 +359,6 @@ export const DrinkMenuWheel: React.FC<DrinkMenuWheelProps> = ({
     onSelect(index, index === activeIndex);
   };
 
-  const effectiveAngle = angle + dragOffsetDeg;
-
   return (
     <section
       className="w-full pt-3 pb-1 text-center select-none"
@@ -318,7 +378,6 @@ export const DrinkMenuWheel: React.FC<DrinkMenuWheelProps> = ({
       >
         {/* 3D circular rotating scene */}
         <div
-          ref={sceneRef}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={finishDrag}
@@ -327,21 +386,22 @@ export const DrinkMenuWheel: React.FC<DrinkMenuWheelProps> = ({
           style={{ height: `${geometry.sceneHeight}px` }}
         >
           <div
-            className={`bbw-ring absolute left-1/2 top-1/2 h-0 w-0 ${
-              isDragging ? 'bbw-ring-dragging' : ''
-            }`}
+            ref={ringRef}
+            className="bbw-ring absolute left-1/2 top-1/2 h-0 w-0"
             style={{
-              transform: `translateZ(${-geometry.radius}px) rotateY(${-effectiveAngle}deg)`,
+              transform: `translateZ(${-geometry.radius}px) rotateY(${-angle}deg)`,
             }}
           >
             {categories.map((cat, i) => {
               const isActive = i === activeIndex;
-              // Calculate shortest circular distance so far-back cards gently dim for realistic depth
+              // Calculate shortest circular distance so far-back cards gently dim for depth
               let dist = Math.abs(i - activeIndex);
               if (dist > count / 2) dist = count - dist;
               const cardOpacity =
-                dist === 0 ? 1 : dist === 1 ? 0.94 : dist === 2 ? 0.8 : dist === 3 ? 0.62 : 0.38;
+                dist === 0 ? 1 : dist === 1 ? 0.94 : dist === 2 ? 0.8 : dist === 3 ? 0.62 : 0.36;
               const hasBrokenImg = brokenImages[cat.id];
+              const optSrc = getOptimizedImageUrl(cat.image, 'wheel');
+              const isNearFront = dist <= 2;
 
               return (
                 <button
@@ -360,22 +420,25 @@ export const DrinkMenuWheel: React.FC<DrinkMenuWheelProps> = ({
                     height: `${geometry.cardHeight}px`,
                     left: `${-geometry.cardWidth / 2}px`,
                     top: `${-geometry.cardHeight / 2}px`,
-                    transform: `rotateY(${i * step}deg) translateZ(${geometry.radius}px)`,
+                    transform: `rotateY(${i * step}deg) translateZ(${geometry.radius}px)${
+                      isActive ? ' scale(1.03)' : ''
+                    }`,
                     opacity: cardOpacity,
                   }}
                 >
-                  {cat.image && !hasBrokenImg ? (
+                  {optSrc && !hasBrokenImg ? (
                     mediaFit === 'cover' ? (
                       <div
                         className="w-full overflow-hidden rounded-xl border border-[var(--bbw-line)]/70 bg-[var(--bbw-soft)] pointer-events-none"
                         style={{ height: `${geometry.picHeight}px` }}
                       >
-                        <img
-                          src={cat.image}
+                        <OptimizedImage
+                          src={optSrc}
+                          fallbackSrc={cat.image}
                           alt=""
+                          loading={isNearFront ? 'eager' : 'lazy'}
+                          fetchPriority={dist === 0 ? 'high' : 'auto'}
                           draggable={false}
-                          decoding="async"
-                          referrerPolicy="no-referrer"
                           onError={() =>
                             setBrokenImages((prev) => ({ ...prev, [cat.id]: true }))
                           }
@@ -383,18 +446,25 @@ export const DrinkMenuWheel: React.FC<DrinkMenuWheelProps> = ({
                         />
                       </div>
                     ) : (
-                      <img
-                        src={cat.image}
-                        alt=""
-                        draggable={false}
-                        decoding="async"
-                        referrerPolicy="no-referrer"
-                        onError={() =>
-                          setBrokenImages((prev) => ({ ...prev, [cat.id]: true }))
-                        }
-                        className="block w-full object-contain pointer-events-none select-none"
+                      <div
+                        className="w-full pointer-events-none"
                         style={{ height: `${geometry.picHeight}px` }}
-                      />
+                      >
+                        <OptimizedImage
+                          src={optSrc}
+                          fallbackSrc={cat.image}
+                          alt=""
+                          loading={isNearFront ? 'eager' : 'lazy'}
+                          fetchPriority={dist === 0 ? 'high' : 'auto'}
+                          draggable={false}
+                          showSkeleton={dist <= 1}
+                          onError={() =>
+                            setBrokenImages((prev) => ({ ...prev, [cat.id]: true }))
+                          }
+                          className="block h-full w-full object-contain pointer-events-none select-none"
+                          containerClassName="relative h-full w-full overflow-hidden rounded-lg"
+                        />
+                      </div>
                     )
                   ) : (
                     <span
@@ -413,7 +483,6 @@ export const DrinkMenuWheel: React.FC<DrinkMenuWheelProps> = ({
             })}
           </div>
         </div>
-
       </div>
 
       {/* Hint + quiet position counter & optional auto-rotate pause toggle */}
@@ -439,7 +508,7 @@ export const DrinkMenuWheel: React.FC<DrinkMenuWheelProps> = ({
                   setAutoPlayEnabled((v) => !v);
                 }}
                 aria-label={autoPlayEnabled ? 'Pause wheel rotation' : 'Resume wheel rotation'}
-                className="inline-flex min-h-[32px] items-center gap-1 rounded-full px-2 py-0.5 text-[12px] text-[var(--bbw-cocoa)] transition-colors hover:bg-[var(--bbw-soft)] hover:text-[var(--bbw-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--bbw-caramel)] cursor-pointer"
+                className="inline-flex min-h-[32px] items-center gap-1 rounded-full px-2 py-0.5 text-[12px] text-[var(--bbw-cocoa)] transition-colors hover:bg-[var(--bbw-soft)] hover:text-[var(--bbw-ink)] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--bbw-caramel)] cursor-pointer"
               >
                 {autoPlayEnabled ? (
                   <>
@@ -460,3 +529,5 @@ export const DrinkMenuWheel: React.FC<DrinkMenuWheelProps> = ({
     </section>
   );
 };
+
+export const DrinkMenuWheel = React.memo(DrinkMenuWheelComponent);

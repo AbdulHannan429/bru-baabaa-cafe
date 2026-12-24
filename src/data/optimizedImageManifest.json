@@ -1,0 +1,202 @@
+{
+  "/assets/aistudio/1798079929081_3fb928d5.png": {
+    "full": "/assets/opt/full/1798079929081_3fb928d5.webp",
+    "thumb": "/assets/opt/thumb/1798079929081_3fb928d5.webp"
+  },
+  "/assets/aistudio/1798079931125_32c20660.png": {
+    "full": "/assets/opt/full/1798079931125_32c20660.webp",
+    "thumb": "/assets/opt/thumb/1798079931125_32c20660.webp"
+  },
+  "/assets/aistudio/1798080704347_a388f0ae.png": {
+    "full": "/assets/opt/full/1798080704347_a388f0ae.webp",
+    "thumb": "/assets/opt/thumb/1798080704347_a388f0ae.webp"
+  },
+  "/assets/aistudio/1798080706430_49552b5a.png": {
+    "full": "/assets/opt/full/1798080706430_49552b5a.webp",
+    "thumb": "/assets/opt/thumb/1798080706430_49552b5a.webp"
+  },
+  "/assets/aistudio/1798080708319_e1f66d2b.png": {
+    "full": "/assets/opt/full/1798080708319_e1f66d2b.webp",
+    "thumb": "/assets/opt/thumb/1798080708319_e1f66d2b.webp"
+  },
+  "/assets/aistudio/1798080710241_52291e34.png": {
+    "full": "/assets/opt/full/1798080710241_52291e34.webp",
+    "thumb": "/assets/opt/thumb/1798080710241_52291e34.webp"
+  },
+  "/assets/aistudio/1798081670478_d240ad25.png": {
+    "full": "/assets/opt/full/1798081670478_d240ad25.webp",
+    "thumb": "/assets/opt/thumb/1798081670478_d240ad25.webp"
+  },
+  "/assets/aistudio/1798081921879_04018bde.png": {
+    "full": "/assets/opt/full/1798081921879_04018bde.webp",
+    "thumb": "/assets/opt/thumb/1798081921879_04018bde.webp"
+  },
+  "/assets/aistudio/1798081922352_98bdd6c2.png": {
+    "full": "/assets/opt/full/1798081922352_98bdd6c2.webp",
+    "thumb": "/assets/opt/thumb/1798081922352_98bdd6c2.webp"
+  },
+  "/assets/aistudio/1798081923923_6d6cdd9d.png": {
+    "full": "/assets/opt/full/1798081923923_6d6cdd9d.webp",
+    "thumb": "/assets/opt/thumb/1798081923923_6d6cdd9d.webp"
+  },
+  "/assets/aistudio/1798081927166_2f1090b4.png": {
+    "full": "/assets/opt/full/1798081927166_2f1090b4.webp",
+    "thumb": "/assets/opt/thumb/1798081927166_2f1090b4.webp"
+  },
+  "/assets/aistudio/1798082003475_7f88022c.png": {
+    "full": "/assets/opt/full/1798082003475_7f88022c.webp",
+    "thumb": "/assets/opt/thumb/1798082003475_7f88022c.webp"
+  },
+  "/assets/aistudio/1798085136035_b91ebf35.png": {
+    "full": "/assets/opt/full/1798085136035_b91ebf35.webp",
+    "thumb": "/assets/opt/thumb/1798085136035_b91ebf35.webp"
+  },
+  "/assets/aistudio/1798085138085_3d8ec089.png": {
+    "full": "/assets/opt/full/1798085138085_3d8ec089.webp",
+    "thumb": "/assets/opt/thumb/1798085138085_3d8ec089.webp"
+  },
+  "/assets/wheel/cold-brew.jpg": {
+    "full": "/assets/opt/full/cold-brew.webp",
+    "thumb": null
+  },
+  "/assets/wheel/coolers.jpg": {
+    "full": "/assets/opt/full/coolers.webp",
+    "thumb": null
+  },
+  "/assets/wheel/dark-knight.jpg": {
+    "full": "/assets/opt/full/dark-knight.webp",
+    "thumb": null
+  },
+  "/assets/wheel/frappe.jpg": {
+    "full": "/assets/opt/full/frappe.webp",
+    "thumb": null
+  },
+  "/assets/wheel/hot-teas.jpg": {
+    "full": "/assets/opt/full/hot-teas.webp",
+    "thumb": null
+  },
+  "/assets/wheel/iced-teas.jpg": {
+    "full": "/assets/opt/full/iced-teas.webp",
+    "thumb": null
+  },
+  "/assets/wheel/juice.jpg": {
+    "full": "/assets/opt/full/juice.webp",
+    "thumb": null
+  },
+  "/assets/wheel/manual-brew.jpg": {
+    "full": "/assets/opt/full/manual-brew.webp",
+    "thumb": null
+  },
+  "/assets/wheel/matcha.jpg": {
+    "full": "/assets/opt/full/matcha.webp",
+    "thumb": null
+  },
+  "/assets/wheel/mocktails.jpg": {
+    "full": "/assets/opt/full/mocktails.webp",
+    "thumb": null
+  },
+  "/assets/wheel/mojito.jpg": {
+    "full": "/assets/opt/full/mojito.webp",
+    "thumb": null
+  },
+  "/assets/wheel/shakes.jpg": {
+    "full": "/assets/opt/full/shakes.webp",
+    "thumb": null
+  },
+  "/assets/wheel/sweet-cafe.jpg": {
+    "full": "/assets/opt/full/sweet-cafe.webp",
+    "thumb": null
+  },
+  "/src/assets/images/aeropress_manual_brew_1798054466197.jpg": {
+    "full": "/assets/opt/full/aeropress_manual_brew_1798054466197.webp",
+    "thumb": "/assets/opt/thumb/aeropress_manual_brew_1798054466197.webp"
+  },
+  "/src/assets/images/drink_artisan_shake_1798018668468.jpg": {
+    "full": "/assets/opt/full/drink_artisan_shake_1798018668468.webp",
+    "thumb": "/assets/opt/thumb/drink_artisan_shake_1798018668468.webp"
+  },
+  "/src/assets/images/drink_iced_matcha_1798018668986.jpg": {
+    "full": "/assets/opt/full/drink_iced_matcha_1798018668986.webp",
+    "thumb": "/assets/opt/thumb/drink_iced_matcha_1798018668986.webp"
+  },
+  "/src/assets/images/drink_manual_brew_1798018668638.jpg": {
+    "full": "/assets/opt/full/drink_manual_brew_1798018668638.webp",
+    "thumb": "/assets/opt/thumb/drink_manual_brew_1798018668638.webp"
+  },
+  "/src/assets/images/food_artisan_pizza_1798016520129.jpg": {
+    "full": "/assets/opt/full/food_artisan_pizza_1798016520129.webp",
+    "thumb": "/assets/opt/thumb/food_artisan_pizza_1798016520129.webp"
+  },
+  "/src/assets/images/food_bombay_sandwich_1798022642572.jpg": {
+    "full": "/assets/opt/full/food_bombay_sandwich_1798022642572.webp",
+    "thumb": "/assets/opt/thumb/food_bombay_sandwich_1798022642572.webp"
+  },
+  "/src/assets/images/food_cheese_chilli_toast_1798022646291.jpg": {
+    "full": "/assets/opt/full/food_cheese_chilli_toast_1798022646291.webp",
+    "thumb": "/assets/opt/thumb/food_cheese_chilli_toast_1798022646291.webp"
+  },
+  "/src/assets/images/food_chicken_hummus_salad_1798022645116.jpg": {
+    "full": "/assets/opt/full/food_chicken_hummus_salad_1798022645116.webp",
+    "thumb": "/assets/opt/thumb/food_chicken_hummus_salad_1798022645116.webp"
+  },
+  "/src/assets/images/food_chicken_nuggets_1798022645951.jpg": {
+    "full": "/assets/opt/full/food_chicken_nuggets_1798022645951.webp",
+    "thumb": "/assets/opt/thumb/food_chicken_nuggets_1798022645951.webp"
+  },
+  "/src/assets/images/food_chicken_tandoori_sandwich_1798022645193.jpg": {
+    "full": "/assets/opt/full/food_chicken_tandoori_sandwich_1798022645193.webp",
+    "thumb": "/assets/opt/thumb/food_chicken_tandoori_sandwich_1798022645193.webp"
+  },
+  "/src/assets/images/food_dips_platter_1798016525015.jpg": {
+    "full": "/assets/opt/full/food_dips_platter_1798016525015.webp",
+    "thumb": "/assets/opt/thumb/food_dips_platter_1798016525015.webp"
+  },
+  "/src/assets/images/food_hummus_pita_1798016524348.jpg": {
+    "full": "/assets/opt/full/food_hummus_pita_1798016524348.webp",
+    "thumb": "/assets/opt/thumb/food_hummus_pita_1798016524348.webp"
+  },
+  "/src/assets/images/food_hummus_salad_1798016522354.jpg": {
+    "full": "/assets/opt/full/food_hummus_salad_1798016522354.webp",
+    "thumb": "/assets/opt/thumb/food_hummus_salad_1798016522354.webp"
+  },
+  "/src/assets/images/food_loaded_fries_1798016522150.jpg": {
+    "full": "/assets/opt/full/food_loaded_fries_1798016522150.webp",
+    "thumb": "/assets/opt/thumb/food_loaded_fries_1798016522150.webp"
+  },
+  "/src/assets/images/food_masala_omelette_1798022646715.jpg": {
+    "full": "/assets/opt/full/food_masala_omelette_1798022646715.webp",
+    "thumb": "/assets/opt/thumb/food_masala_omelette_1798022646715.webp"
+  },
+  "/src/assets/images/food_sandwich_panini_1798016519861.jpg": {
+    "full": "/assets/opt/full/food_sandwich_panini_1798016519861.webp",
+    "thumb": "/assets/opt/thumb/food_sandwich_panini_1798016519861.webp"
+  },
+  "/src/assets/images/hero_callebaut_hot_chocolate_1798022370838.jpg": {
+    "full": "/assets/opt/full/hero_callebaut_hot_chocolate_1798022370838.webp",
+    "thumb": "/assets/opt/thumb/hero_callebaut_hot_chocolate_1798022370838.webp"
+  },
+  "/src/assets/images/hero_cold_brew_tonic_1798022371562.jpg": {
+    "full": "/assets/opt/full/hero_cold_brew_tonic_1798022371562.webp",
+    "thumb": "/assets/opt/thumb/hero_cold_brew_tonic_1798022371562.webp"
+  },
+  "/src/assets/images/hero_iced_mango_matcha_1798022372641.jpg": {
+    "full": "/assets/opt/full/hero_iced_mango_matcha_1798022372641.webp",
+    "thumb": "/assets/opt/thumb/hero_iced_mango_matcha_1798022372641.webp"
+  },
+  "/src/assets/images/hero_iced_strawberry_matcha_1798022369126.jpg": {
+    "full": "/assets/opt/full/hero_iced_strawberry_matcha_1798022369126.webp",
+    "thumb": "/assets/opt/thumb/hero_iced_strawberry_matcha_1798022369126.webp"
+  },
+  "/src/assets/images/ice_pour_over_1798054468398.jpg": {
+    "full": "/assets/opt/full/ice_pour_over_1798054468398.webp",
+    "thumb": "/assets/opt/thumb/ice_pour_over_1798054468398.webp"
+  },
+  "/src/assets/images/matcha_latte_hot_1798054468712.jpg": {
+    "full": "/assets/opt/full/matcha_latte_hot_1798054468712.webp",
+    "thumb": "/assets/opt/thumb/matcha_latte_hot_1798054468712.webp"
+  },
+  "/src/assets/images/origami_pour_over_1798054467185.jpg": {
+    "full": "/assets/opt/full/origami_pour_over_1798054467185.webp",
+    "thumb": "/assets/opt/thumb/origami_pour_over_1798054467185.webp"
+  }
+}

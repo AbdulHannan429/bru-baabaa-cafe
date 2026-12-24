@@ -47,52 +47,74 @@
 
 /* 3D Rotating Circular Menu Wheel */
 .bbw-scene {
-  perspective: 980px;
+  perspective: 1020px;
   perspective-origin: 50% 48%;
 }
 
 .bbw-ring {
   transform-style: preserve-3d;
-  transition: transform 0.8s cubic-bezier(0.2, 0.7, 0.2, 1);
+  transition: transform 0.72s cubic-bezier(0.22, 1, 0.36, 1);
   will-change: transform;
 }
 
 .bbw-ring-dragging {
-  transition: none;
+  transition: none !important;
 }
 
 .bbw-card {
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
-  box-shadow: 0 12px 22px -15px rgba(43, 26, 18, 0.45);
+  box-shadow: 0 12px 22px -15px rgba(43, 26, 18, 0.42);
   transition:
-    border-color 0.35s ease,
-    box-shadow 0.35s ease,
-    background-color 0.35s ease;
+    border-color 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.35s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .bbw-card:hover {
   border-color: #c8ad84;
+  box-shadow: 0 16px 26px -16px rgba(43, 26, 18, 0.48);
 }
 
 .bbw-card-active {
   border-color: var(--bbw-caramel);
   box-shadow:
     0 0 0 2px var(--bbw-caramel),
-    0 18px 28px -18px rgba(43, 26, 18, 0.5);
+    0 20px 32px -18px rgba(43, 26, 18, 0.52);
+}
+
+/* Subtle warm cream shimmer placeholder for loading images */
+@keyframes bbw-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.bbw-img-skeleton {
+  background: linear-gradient(
+    90deg,
+    #f6efe4 0%,
+    #fbf7f1 48%,
+    #f2e7d7 100%
+  );
+  background-size: 200% 100%;
+  animation: bbw-shimmer 1.35s ease-in-out infinite;
 }
 
 /* Stage 3D Perspective & Signature Slide-in + Gentle Sway */
 .bbw-stage {
-  perspective: 700px;
+  perspective: 760px;
 }
 
 .bbw-drink {
-  transform-origin: 50% 75%;
+  transform-origin: 50% 76%;
   animation:
-    bbw-slide-in 0.85s cubic-bezier(0.22, 1, 0.36, 1) both,
-    bbw-sway 6s 0.85s ease-in-out infinite alternate;
-  will-change: transform, opacity;
+    bbw-slide-in 0.62s cubic-bezier(0.22, 1, 0.36, 1) both,
+    bbw-sway 6.2s 0.65s ease-in-out infinite alternate;
+  will-change: transform;
 }
 
 .bbw-drink-modal {
@@ -102,20 +124,20 @@
 
 @keyframes bbw-sway {
   from {
-    transform: translateX(-10px) rotateY(-12deg);
+    transform: translate3d(-7px, 0, 0) rotateY(-8deg);
   }
   to {
-    transform: translateX(10px) rotateY(12deg);
+    transform: translate3d(7px, 0, 0) rotateY(8deg);
   }
 }
 
 @keyframes bbw-slide-in {
   from {
-    transform: translateX(90px) rotateY(14deg);
+    transform: translate3d(38px, 6px, 0) rotateY(10deg) scale(0.96);
     opacity: 0;
   }
   to {
-    transform: translateX(0) rotateY(0deg);
+    transform: translate3d(0, 0, 0) rotateY(0deg) scale(1);
     opacity: 1;
   }
 }
@@ -123,16 +145,32 @@
 @keyframes bbw-stage-fade {
   from {
     opacity: 0;
-    transform: translateY(10px);
+    transform: translate3d(0, 10px, 0);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translate3d(0, 0, 0);
   }
 }
 
 .bbw-stage-fade {
-  animation: bbw-stage-fade 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: bbw-stage-fade 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Smooth staggered menu item entrance on category switch */
+@keyframes bbw-row-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.bbw-row-in {
+  animation: bbw-row-in 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 /* Crisp subtle dotted price leader matching reference */
@@ -153,6 +191,7 @@
   background: var(--bbw-bg);
 }
 
+/* Respect reduced motion accessibility preference across all animations */
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
@@ -163,7 +202,9 @@
   }
   .bbw-drink,
   .bbw-drink-modal,
-  .bbw-stage-fade {
+  .bbw-stage-fade,
+  .bbw-row-in,
+  .bbw-img-skeleton {
     animation: none !important;
   }
 }

@@ -1,0 +1,11 @@
+/index.html
+  Cache-Control: no-cache, must-revalidate
+
+/assets/opt/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/assets/wheel/*
+  Cache-Control: public, max-age=2592000
+
+/assets/aistudio/*
+  Cache-Control: public, max-age=2592000
