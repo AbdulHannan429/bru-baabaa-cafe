@@ -13,7 +13,7 @@ import {
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import {
-  BOOTSTRAPPED_ADMIN_EMAIL,
+  AUTHORIZED_ADMIN_EMAILS,
   buildItemPhotoDocId,
   buildItemPhotoLookupKey,
   ITEM_PHOTOS_COLLECTION,
@@ -32,8 +32,9 @@ export type ItemPhotoOverridesMap = Record<string, ItemPhotoOverrideMapEntry>;
  * then falls back to /admins/{uid} RBAC document lookup.
  */
 export async function checkUserIsAdmin(user: User | null): Promise<boolean> {
-  if (!user || !user.emailVerified) return false;
-  if (user.email === BOOTSTRAPPED_ADMIN_EMAIL) return true;
+  if (!user) return false;
+  const email = user.email?.toLowerCase() ?? '';
+  if (email && AUTHORIZED_ADMIN_EMAILS.includes(email)) return true;
 
   const path = `admins/${user.uid}`;
   try {

@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   onAuthStateChanged,
-  sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signOut,
@@ -15,11 +14,11 @@ import {
   Eye,
   EyeOff,
   Image as ImageIcon,
+  Layers,
   LayoutDashboard,
   LogOut,
   Pencil,
   Plus,
-  RefreshCw,
   Search,
   Upload,
   UtensilsCrossed,
@@ -56,6 +55,7 @@ import {
 } from './admin/AdminDashboardOverview';
 import { AdminMenuManager } from './admin/AdminMenuManager';
 import { AdminBulkPhotoUploader } from './admin/AdminBulkPhotoUploader';
+import { AdminCategoryImages } from './admin/AdminCategoryImages';
 
 interface AdminPanelProps {
   categories: CategoryRecord[];
@@ -63,6 +63,11 @@ interface AdminPanelProps {
   catalogSource: 'firestore' | 'local';
   overrides: ItemPhotoOverridesMap;
   onCatalogRefresh: () => Promise<void>;
+  onCategoryImageUpdated: (
+    categoryId: string,
+    imageUrl: string,
+    imagePublicId: string
+  ) => void;
   onOverrideSaved: (
     lookupKey: string,
     entry: ItemPhotoOverridesMap[string]
@@ -91,6 +96,7 @@ const ADMIN_TABS: Array<{
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { id: 'drinks', label: 'Drinks', icon: Coffee },
   { id: 'food', label: 'Food', icon: UtensilsCrossed },
+  { id: 'category_images', label: 'Category Images', icon: Layers },
   { id: 'photos', label: 'Photos', icon: ImageIcon },
   { id: 'bulk_upload', label: 'Bulk Upload', icon: Upload },
 ];
@@ -101,6 +107,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   catalogSource,
   overrides,
   onCatalogRefresh,
+  onCategoryImageUpdated,
   onOverrideSaved,
   onOverrideDeleted,
   onBackToMenu,
@@ -118,8 +125,6 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [passwordInput, setPasswordInput] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [isSubmittingAuth, setIsSubmittingAuth] = useState(false);
-  const [isSendingVerification, setIsSendingVerification] = useState(false);
-  const [isRecheckingAccess, setIsRecheckingAccess] = useState(false);
 
   const [activeTab, setActiveTab] = useState<AdminTabId>('dashboard');
 
@@ -147,7 +152,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   };
 
   useEffect(() => {
+    let active = true;
+    let checkSeq = 0;
+
     const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
+      const seq = ++checkSeq;
+      if (!active) return;
+
       setUser(nextUser);
       setAuthError(null);
       if (!nextUser) {
@@ -160,16 +171,24 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       setAdminCheckLoading(true);
       try {
         const allowed = await checkUserIsAdmin(nextUser);
+        if (!active || seq !== checkSeq) return;
         setIsAdmin(allowed);
       } catch {
+        if (!active || seq !== checkSeq) return;
         setIsAdmin(false);
         setAuthError('Could not verify admin access. Please try signing in again.');
       } finally {
-        setAdminCheckLoading(false);
-        setAuthReady(true);
+        if (active && seq === checkSeq) {
+          setAdminCheckLoading(false);
+          setAuthReady(true);
+        }
       }
     });
-    return unsubscribe;
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
   }, []);
 
   useEffect(() => {
@@ -391,7 +410,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       await sendPasswordResetEmail(auth, cleanEmail);
       // Neutral message avoids confirming whether an account exists
       setAuthNotice(
-        `If an account exists for ${cleanEmail}, a password reset link has been sent. Please check your inbox and spam folder.`
+        `If an account exists for ${cleanEmail}, a password reset link has been sent.`
       );
     } catch (err) {
       const code =
@@ -400,54 +419,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           : '';
       if (code === 'auth/user-not-found') {
         setAuthNotice(
-          `If an account exists for ${cleanEmail}, a password reset link has been sent. Please check your inbox and spam folder.`
+          `If an account exists for ${cleanEmail}, a password reset link has been sent.`
         );
       } else {
         setAuthError(mapAuthErrorMessage(err));
       }
     } finally {
       setIsSubmittingAuth(false);
-    }
-  };
-
-  const handleSendVerificationEmail = async () => {
-    if (!auth.currentUser) return;
-    setAuthError(null);
-    setAuthNotice(null);
-    setIsSendingVerification(true);
-    try {
-      await sendEmailVerification(auth.currentUser);
-      setAuthNotice(
-        `Verification email sent to ${auth.currentUser.email}. Open the link in your inbox, then tap “Check again”.`
-      );
-    } catch (err) {
-      setAuthError(mapAuthErrorMessage(err));
-    } finally {
-      setIsSendingVerification(false);
-    }
-  };
-
-  const handleRecheckAccess = async () => {
-    if (!auth.currentUser) return;
-    setAuthError(null);
-    setAuthNotice(null);
-    setIsRecheckingAccess(true);
-    try {
-      await auth.currentUser.reload();
-      await auth.currentUser.getIdToken(true);
-      const refreshed = auth.currentUser;
-      setUser(refreshed);
-      const allowed = await checkUserIsAdmin(refreshed);
-      setIsAdmin(allowed);
-      if (!allowed && !refreshed.emailVerified) {
-        setAuthError(
-          'Your email is not verified yet. Please click the link we emailed you and try again.'
-        );
-      }
-    } catch {
-      setAuthError('Could not recheck verification status. Please try again.');
-    } finally {
-      setIsRecheckingAccess(false);
     }
   };
 
@@ -616,8 +594,16 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
       <main className="mx-auto w-full max-w-[1040px] flex-1 px-4 sm:px-6 py-7 pb-14">
         {!authReady || adminCheckLoading ? (
-          <div className="py-20 text-center text-[15px] text-[var(--bbw-cocoa)]">
-            Loading admin panel…
+          <div
+            role="status"
+            aria-live="polite"
+            className="flex flex-col items-center justify-center gap-3 py-20 text-center text-[15px] text-[var(--bbw-cocoa)]"
+          >
+            <span
+              aria-hidden="true"
+              className="h-7 w-7 animate-spin rounded-full border-2 border-[var(--bbw-line)] border-t-[var(--bbw-caramel)]"
+            />
+            <span>Loading admin panel…</span>
           </div>
         ) : !user ? (
           <div className="mx-auto mt-10 max-w-[440px] rounded-3xl border border-[var(--bbw-line)] bg-[var(--bbw-soft)]/60 px-7 py-9">
@@ -783,20 +769,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         ) : !isAdmin ? (
           <div className="mx-auto mt-10 max-w-[460px] rounded-3xl border border-[var(--bbw-line)] bg-[var(--bbw-soft)]/60 px-7 py-9 text-center">
             <h1 className="font-playfair m-0 text-[28px] font-bold leading-[1.15] text-[var(--bbw-ink)]">
-              {!user.emailVerified ? 'Verify your email' : 'Admin access required'}
+              Admin access required
             </h1>
             <p className="mx-auto mt-3 mb-5 text-[14.5px] leading-[1.55] text-[var(--bbw-cocoa)]">
-              {!user.emailVerified ? (
-                <>
-                  Signed in as <span className="font-bold text-[var(--bbw-ink)]">{user.email}</span>.
-                  Admin access requires a verified email address before editing the menu.
-                </>
-              ) : (
-                <>
-                  Signed in as <span className="font-bold text-[var(--bbw-ink)]">{user.email}</span>.
-                  This account does not have permission to edit the menu.
-                </>
-              )}
+              Signed in as <span className="font-bold text-[var(--bbw-ink)]">{user.email}</span>.
+              This account does not have permission to edit the menu.
             </p>
             {authError && (
               <p
@@ -806,44 +783,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 {authError}
               </p>
             )}
-            {authNotice && (
-              <p
-                role="status"
-                className="mb-4 rounded-xl border border-[#6e8f65]/40 bg-[#f2f7f0] px-3.5 py-2.5 text-[13.5px] text-[#2f5228]"
-              >
-                {authNotice}
-              </p>
-            )}
             <div className="flex flex-wrap justify-center gap-2.5">
-              {!user.emailVerified && (
-                <>
-                  <button
-                    type="button"
-                    disabled={isSendingVerification}
-                    onClick={handleSendVerificationEmail}
-                    className="inline-flex min-h-[44px] items-center justify-center rounded-full bg-[var(--bbw-ink)] px-5 text-[14px] font-bold text-white transition-opacity hover:opacity-90 disabled:opacity-55 cursor-pointer"
-                  >
-                    {isSendingVerification ? 'Sending…' : 'Send verification email'}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={isRecheckingAccess}
-                    onClick={handleRecheckAccess}
-                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full border border-[var(--bbw-caramel)] bg-white px-5 text-[14px] font-bold text-[var(--bbw-ink)] hover:bg-[var(--bbw-soft)] disabled:opacity-55 cursor-pointer"
-                  >
-                    <RefreshCw className={`h-3.5 w-3.5 ${isRecheckingAccess ? 'animate-spin' : ''}`} aria-hidden="true" />
-                    <span>{isRecheckingAccess ? 'Checking…' : 'Check again'}</span>
-                  </button>
-                </>
-              )}
               <button
                 type="button"
                 onClick={handleSignOut}
-                className={`inline-flex min-h-[44px] items-center justify-center rounded-full px-6 text-[14px] font-bold transition-colors cursor-pointer ${
-                  !user.emailVerified
-                    ? 'border border-[var(--bbw-line)] bg-white text-[var(--bbw-cocoa)] hover:bg-[var(--bbw-soft)]'
-                    : 'bg-[var(--bbw-ink)] text-white hover:opacity-90'
-                }`}
+                className="inline-flex min-h-[44px] items-center justify-center rounded-full bg-[var(--bbw-ink)] px-6 text-[14px] font-bold text-white transition-colors hover:opacity-90 cursor-pointer"
               >
                 Switch account
               </button>
@@ -923,6 +867,16 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 onMigrate={handleMigrate}
                 onCatalogRefresh={onCatalogRefresh}
                 onOpenPhotoEditor={setEditingTarget}
+                onNotify={showBanner}
+              />
+            )}
+
+            {activeTab === 'category_images' && (
+              <AdminCategoryImages
+                categories={categories}
+                catalogSource={catalogSource}
+                onCategoryImageUpdated={onCategoryImageUpdated}
+                onCatalogRefresh={onCatalogRefresh}
                 onNotify={showBanner}
               />
             )}

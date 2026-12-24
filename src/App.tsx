@@ -40,12 +40,17 @@ function getShortestDirection(from: number, to: number, count: number): 1 | -1 {
 
 function isAdminLocation(): boolean {
   const pathname = window.location.pathname.replace(/\/+$/, '').toLowerCase();
-  const hash = window.location.hash.toLowerCase();
+  const hashPath = window.location.hash
+    .trim()
+    .toLowerCase()
+    .split('?')[0]
+    .replace(/\/+$/, '');
   const params = new URLSearchParams(window.location.search);
   return (
     pathname === '/admin' ||
-    hash === '#admin' ||
-    hash === '#/admin' ||
+    pathname.startsWith('/admin/') ||
+    hashPath === '#admin' ||
+    hashPath === '#/admin' ||
     params.has('admin')
   );
 }
@@ -76,6 +81,7 @@ export function App() {
   const [foodDirection, setFoodDirection] = useState<1 | -1>(1);
   const [pauseSignal, setPauseSignal] = useState<number>(0);
   const [selectedItemIndex, setSelectedItemIndex] = useState<number | null>(null);
+  const [isAutoStageUpdate, setIsAutoStageUpdate] = useState<boolean>(false);
   const stageRef = useRef<HTMLElement | null>(null);
   const overridesRef = useRef<ItemPhotoOverridesMap>(photoOverrides);
   const categoriesRef = useRef<CategoryRecord[]>(catalogCategories);
@@ -201,6 +207,26 @@ export function App() {
     });
   }, []);
 
+  const handleCategoryImageUpdated = useCallback(
+    (categoryId: string, imageUrl: string, imagePublicId: string) => {
+      setCatalogCategories((prev) => {
+        const next = prev.map((cat) =>
+          cat.id === categoryId
+            ? { ...cat, imageUrl, imagePublicId }
+            : cat
+        );
+        writeMenuCache({
+          categories: next,
+          items: itemsRef.current,
+          source: sourceRef.current,
+          overrides: overridesRef.current,
+        });
+        return next;
+      });
+    },
+    []
+  );
+
   // Assemble Drinks and Food wheel category models from the active catalog (Firestore or local fallback)
   const { drinkWheelCategories, foodWheelCategories } = useMemo(() => {
     const itemsByCat: Record<string, MenuItemRecord[]> = {};
@@ -215,7 +241,12 @@ export function App() {
     }
 
     const toWheelCategory = (cat: CategoryRecord): GenericWheelCategory => {
-      const resolvedCatMedia = resolveCategoryImage(cat.id, cat.image, cat.imageAlt);
+      const resolvedCatMedia = resolveCategoryImage(
+        cat.id,
+        cat.image,
+        cat.imageAlt,
+        cat.imageUrl
+      );
       const catItems = itemsByCat[cat.id] ?? [];
 
       return {
@@ -281,15 +312,18 @@ export function App() {
   const activeCategory = categories[activeCategoryIndex] ?? categories[0] ?? null;
 
   const handleTabChange = useCallback((nextTab: MenuTab) => {
+    setIsAutoStageUpdate(false);
     setActiveTab(nextTab);
     setSelectedItemIndex(null);
   }, []);
 
   const handleSelectCategory = useCallback(
-    (index: number, fromActiveTap = false) => {
+    (index: number, fromActiveTap = false, fromAutoRotate = false) => {
       const list = isDrinks ? drinkWheelCategories : foodWheelCategories;
       const count = list.length;
       if (count === 0) return;
+
+      setIsAutoStageUpdate(fromAutoRotate);
 
       if (isDrinks) {
         setDrinkCategoryIndex((current) => {
@@ -302,7 +336,9 @@ export function App() {
           return index;
         });
       }
-      setSelectedItemIndex(null);
+      if (!fromAutoRotate) {
+        setSelectedItemIndex(null);
+      }
 
       if (fromActiveTap && stageRef.current) {
         const rect = stageRef.current.getBoundingClientRect();
@@ -317,6 +353,7 @@ export function App() {
   const handleStagePrev = useCallback(() => {
     const count = isDrinks ? drinkWheelCategories.length : foodWheelCategories.length;
     if (count === 0) return;
+    setIsAutoStageUpdate(false);
     setPauseSignal((n) => n + 1);
     setSelectedItemIndex(null);
     if (isDrinks) {
@@ -331,6 +368,7 @@ export function App() {
   const handleStageNext = useCallback(() => {
     const count = isDrinks ? drinkWheelCategories.length : foodWheelCategories.length;
     if (count === 0) return;
+    setIsAutoStageUpdate(false);
     setPauseSignal((n) => n + 1);
     setSelectedItemIndex(null);
     if (isDrinks) {
@@ -367,6 +405,7 @@ export function App() {
             catalogSource={catalogSource}
             overrides={photoOverrides}
             onCatalogRefresh={refreshCatalog}
+            onCategoryImageUpdated={handleCategoryImageUpdated}
             onOverrideSaved={handleOverrideSaved}
             onOverrideDeleted={handleOverrideDeleted}
             onBackToMenu={handleBackToMenu}
@@ -484,6 +523,7 @@ export function App() {
                   stageRef={stageRef}
                   mediaFit={isDrinks ? 'contain' : 'cover'}
                   placeholderIcon={isDrinks ? 'cup' : 'plate'}
+                  skipAnimation={isAutoStageUpdate}
                 />
               </div>
             </>

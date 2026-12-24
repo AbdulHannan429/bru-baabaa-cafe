@@ -57,7 +57,8 @@
   will-change: transform;
 }
 
-.bbw-ring-dragging {
+.bbw-ring-dragging,
+.bbw-ring-continuous {
   transition: none !important;
 }
 
@@ -104,17 +105,23 @@
   animation: bbw-shimmer 1.35s ease-in-out infinite;
 }
 
-/* Stage 3D Perspective & Signature Slide-in + Gentle Sway */
+/* Stage 3D Perspective & Signature Manual Slide-in (no automatic sway) */
 .bbw-stage {
   perspective: 760px;
 }
 
 .bbw-drink {
   transform-origin: 50% 76%;
-  animation:
-    bbw-slide-in 0.62s cubic-bezier(0.22, 1, 0.36, 1) both,
-    bbw-sway 6.2s 0.65s ease-in-out infinite alternate;
+  animation: bbw-slide-in 0.62s cubic-bezier(0.22, 1, 0.36, 1) both;
   will-change: transform;
+}
+
+/* Keep lower section completely still when following automatic wheel rotation */
+.bbw-stage-static .bbw-drink,
+.bbw-stage-static .bbw-row-in {
+  animation: none !important;
+  opacity: 1 !important;
+  transform: none !important;
 }
 
 .bbw-drink-modal {

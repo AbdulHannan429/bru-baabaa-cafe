@@ -15,6 +15,7 @@ export const MAX_UPLOAD_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
 
 export interface CloudinaryUploadResult {
   secureUrl: string;
+  publicId?: string;
   width?: number;
   height?: number;
   format?: string;
@@ -121,6 +122,10 @@ export function uploadImageToCloudinary(
         options?.onProgress?.(100);
         resolve({
           secureUrl,
+          publicId:
+            typeof payload?.public_id === 'string'
+              ? payload.public_id.trim()
+              : undefined,
           width: typeof payload?.width === 'number' ? payload.width : undefined,
           height: typeof payload?.height === 'number' ? payload.height : undefined,
           format: typeof payload?.format === 'string' ? payload.format : undefined,

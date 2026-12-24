@@ -19,6 +19,7 @@ export const MENU_LIMITS = {
   categoryDescriptionMax: 320,
   categoryImageMax: 1000,
   categoryImageAltMax: 240,
+  categoryImagePublicIdMax: 200,
   itemNameMin: 1,
   itemNameMax: 120,
   itemDescriptionMax: 400,
@@ -33,6 +34,7 @@ export const MENU_PATTERNS = {
   docId: /^[a-zA-Z0-9_-]+$/,
   categoryId: /^[a-z0-9-]+$/,
   optionalImageUrl: /^(|(https:\/\/|\/(src\/)?assets\/)[^\s]+)$/,
+  optionalPublicId: /^[a-zA-Z0-9_\-./]*$/,
 } as const;
 
 export interface CategoryRecord {
@@ -42,6 +44,8 @@ export interface CategoryRecord {
   description: string;
   image: string;
   imageAlt: string;
+  imageUrl?: string;
+  imagePublicId?: string;
   order: number;
 }
 
@@ -143,12 +147,16 @@ export function validateCategoryInput(input: {
   description: string;
   image: string;
   imageAlt: string;
+  imageUrl?: string;
+  imagePublicId?: string;
   order: number;
 }): string | null {
   const title = input.title.trim();
   const description = input.description.trim();
   const image = input.image.trim();
   const imageAlt = input.imageAlt.trim();
+  const imageUrl = (input.imageUrl ?? '').trim();
+  const imagePublicId = (input.imagePublicId ?? '').trim();
 
   if (input.section !== 'drinks' && input.section !== 'food') {
     return 'Invalid menu section.';
@@ -174,6 +182,18 @@ export function validateCategoryInput(input: {
   }
   if (!MENU_PATTERNS.optionalImageUrl.test(image)) {
     return 'Category image URL must start with https://, /assets/, or /src/assets/ (or be left blank).';
+  }
+  if (imageUrl.length > MENU_LIMITS.categoryImageMax) {
+    return `Category image URL must be ${MENU_LIMITS.categoryImageMax} characters or fewer.`;
+  }
+  if (!MENU_PATTERNS.optionalImageUrl.test(imageUrl)) {
+    return 'Category image URL must start with https://, /assets/, or /src/assets/ (or be left blank).';
+  }
+  if (imagePublicId.length > MENU_LIMITS.categoryImagePublicIdMax) {
+    return 'Category image public ID is too long.';
+  }
+  if (!MENU_PATTERNS.optionalPublicId.test(imagePublicId)) {
+    return 'Category image public ID contains invalid characters.';
   }
   if (imageAlt.length > MENU_LIMITS.categoryImageAltMax) {
     return `Image alt text must be ${MENU_LIMITS.categoryImageAltMax} characters or fewer.`;

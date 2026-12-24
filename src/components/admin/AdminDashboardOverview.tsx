@@ -11,7 +11,13 @@ import {
 } from 'lucide-react';
 import type { MigrationResult } from '../../lib/menuService';
 
-export type AdminTabId = 'dashboard' | 'drinks' | 'food' | 'photos' | 'bulk_upload';
+export type AdminTabId =
+  | 'dashboard'
+  | 'drinks'
+  | 'food'
+  | 'category_images'
+  | 'photos'
+  | 'bulk_upload';
 
 interface AdminDashboardOverviewProps {
   totalCategories: number;
@@ -91,6 +97,13 @@ export const AdminDashboardOverview: React.FC<AdminDashboardOverviewProps> = ({
       description: 'Add, edit, reorder, or delete food categories, dishes, dips, and add-ons.',
       meta: `${foodCategoriesCount} categories · ${foodItemsCount} items`,
       icon: UtensilsCrossed,
+    },
+    {
+      tab: 'category_images',
+      title: 'Category Images',
+      description: 'Upload or replace the image shown on the 3D category wheel and active stage.',
+      meta: `${totalCategories} categories`,
+      icon: Layers,
     },
     {
       tab: 'photos',

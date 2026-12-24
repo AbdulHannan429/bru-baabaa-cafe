@@ -26,7 +26,7 @@ export interface GenericWheelCategory {
 interface DrinkMenuWheelProps {
   categories: (WheelCategory | GenericWheelCategory)[];
   activeIndex: number;
-  onSelect: (index: number, fromActiveTap?: boolean) => void;
+  onSelect: (index: number, fromActiveTap?: boolean, fromAutoRotate?: boolean) => void;
   pausedByModal?: boolean;
   hint?: string;
   ariaLabel?: string;
@@ -34,6 +34,11 @@ interface DrinkMenuWheelProps {
   wheelId?: string;
   pauseSignal?: number;
 }
+
+// Auto-rotation speed: 1 category card every 2200ms (was 4500ms stepped — ~2x faster, continuous & smooth)
+const AUTO_ROTATE_CARD_MS = 2200;
+// Short pause after manual swipe, drag, or tap before auto-rotation resumes
+const INTERACTION_PAUSE_MS = 2000;
 
 interface WheelGeometry {
   cardWidth: number;
@@ -150,7 +155,6 @@ const DrinkMenuWheelComponent: React.FC<DrinkMenuWheelProps> = ({
   );
   const [angle, setAngle] = useState<number>(activeIndex * step);
   const [autoPlayEnabled, setAutoPlayEnabled] = useState<boolean>(true);
-  const [isHovered, setIsHovered] = useState<boolean>(false);
   const [reducedMotion, setReducedMotion] = useState<boolean>(getPrefersReducedMotion);
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
 
@@ -158,6 +162,8 @@ const DrinkMenuWheelComponent: React.FC<DrinkMenuWheelProps> = ({
   const angleRef = useRef<number>(angle);
   const radiusRef = useRef<number>(geometry.radius);
   const isDraggingRef = useRef<boolean>(false);
+  const isAutoRotatingRef = useRef<boolean>(false);
+  const autoSteppedIndexRef = useRef<number | null>(null);
   const rafRef = useRef<number | null>(null);
   const prevIndexRef = useRef<number>(activeIndex);
   const pausedUntilRef = useRef<number>(0);
@@ -167,14 +173,23 @@ const DrinkMenuWheelComponent: React.FC<DrinkMenuWheelProps> = ({
   const lastDragDeltaRef = useRef<number>(0);
   const wasDragRef = useRef<boolean>(false);
   const activeIndexRef = useRef<number>(activeIndex);
+  const onSelectRef = useRef(onSelect);
 
-  angleRef.current = angle;
   radiusRef.current = geometry.radius;
   activeIndexRef.current = activeIndex;
+  onSelectRef.current = onSelect;
+
+  const stopContinuousRotationMode = useCallback(() => {
+    if (isAutoRotatingRef.current) {
+      isAutoRotatingRef.current = false;
+      ringRef.current?.classList.remove('bbw-ring-continuous');
+    }
+  }, []);
 
   const bumpPause = useCallback(() => {
-    pausedUntilRef.current = Date.now() + 8000;
-  }, []);
+    pausedUntilRef.current = Date.now() + INTERACTION_PAUSE_MS;
+    stopContinuousRotationMode();
+  }, [stopContinuousRotationMode]);
 
   // Cancel any pending rAF on unmount
   useEffect(() => {
@@ -218,15 +233,38 @@ const DrinkMenuWheelComponent: React.FC<DrinkMenuWheelProps> = ({
     return () => mq.removeEventListener?.('change', onChange);
   }, []);
 
-  // Shortest-path angular transition whenever activeIndex updates
+  // Keep ring DOM transform synced with snapped React angle when not continuously rotating or dragging
+  useEffect(() => {
+    if (isAutoRotatingRef.current || isDraggingRef.current) return;
+    angleRef.current = angle;
+    if (ringRef.current) {
+      ringRef.current.style.transform = `translateZ(${-radiusRef.current}px) rotateY(${-angle}deg)`;
+    }
+  }, [angle, geometry.radius]);
+
+  // Shortest-path angular transition whenever activeIndex updates manually
   useEffect(() => {
     const prev = prevIndexRef.current;
     if (prev === activeIndex) return;
+    prevIndexRef.current = activeIndex;
+
+    // Auto-rotation already drove angleRef continuously; don't snap or jump
+    if (autoSteppedIndexRef.current === activeIndex) {
+      autoSteppedIndexRef.current = null;
+      return;
+    }
+    autoSteppedIndexRef.current = null;
+
     let delta = ((activeIndex - prev) % count + count) % count;
     if (delta > count / 2) delta -= count;
-    setAngle((curr) => curr + delta * step);
-    prevIndexRef.current = activeIndex;
-  }, [activeIndex, count, step]);
+    const baseAngle = angleRef.current;
+    const nearestSnapped = Math.round(baseAngle / step) * step;
+    const targetAngle =
+      isAutoRotatingRef.current ? nearestSnapped + delta * step : baseAngle + delta * step;
+    stopContinuousRotationMode();
+    angleRef.current = targetAngle;
+    setAngle(targetAngle);
+  }, [activeIndex, count, step, stopContinuousRotationMode]);
 
   // Apply direct DOM transform without triggering React re-renders during drag
   const scheduleRingTransform = useCallback((degOffset: number) => {
@@ -241,26 +279,68 @@ const DrinkMenuWheelComponent: React.FC<DrinkMenuWheelProps> = ({
 
   const goPrev = useCallback(() => {
     bumpPause();
-    onSelect((activeIndexRef.current - 1 + count) % count, false);
+    onSelect((activeIndexRef.current - 1 + count) % count, false, false);
   }, [bumpPause, count, onSelect]);
 
   const goNext = useCallback(() => {
     bumpPause();
-    onSelect((activeIndexRef.current + 1) % count, false);
+    onSelect((activeIndexRef.current + 1) % count, false, false);
   }, [bumpPause, count, onSelect]);
 
-  // Auto-rotate every 4.5s when enabled and idle
+  // Continuous smooth 60fps auto-rotation (1 card every 2200ms, never sits still unless paused or interacted with)
   useEffect(() => {
-    if (reducedMotion || !autoPlayEnabled || pausedByModal || isHovered) {
+    if (reducedMotion || !autoPlayEnabled || pausedByModal || count <= 1) {
+      stopContinuousRotationMode();
+      // Align cleanly to nearest full card when stopped
+      const snapped = Math.round(angleRef.current / step) * step;
+      angleRef.current = snapped;
+      setAngle(snapped);
       return;
     }
-    const timer = window.setInterval(() => {
-      if (!isDraggingRef.current && Date.now() > pausedUntilRef.current && !document.hidden) {
-        onSelect((prevIndexRef.current + 1) % count, false);
+
+    let autoRafId: number | null = null;
+    let lastTime = performance.now();
+    const degPerMs = step / AUTO_ROTATE_CARD_MS;
+
+    const tick = (now: number) => {
+      const dt = Math.min(64, Math.max(0, now - lastTime));
+      lastTime = now;
+
+      const canRotate =
+        !isDraggingRef.current &&
+        Date.now() > pausedUntilRef.current &&
+        !document.hidden;
+
+      if (canRotate) {
+        if (!isAutoRotatingRef.current) {
+          isAutoRotatingRef.current = true;
+          ringRef.current?.classList.add('bbw-ring-continuous');
+        }
+        const nextAngle = angleRef.current + degPerMs * dt;
+        angleRef.current = nextAngle;
+        if (ringRef.current) {
+          ringRef.current.style.transform = `translateZ(${-radiusRef.current}px) rotateY(${-nextAngle}deg)`;
+        }
+        // Keep activeIndex & lower section synced with front-most card without triggering stage animations
+        const rawIdx = Math.round(nextAngle / step);
+        const normalizedIdx = ((rawIdx % count) + count) % count;
+        if (normalizedIdx !== activeIndexRef.current) {
+          autoSteppedIndexRef.current = normalizedIdx;
+          onSelectRef.current(normalizedIdx, false, true);
+        }
       }
-    }, 4500);
-    return () => window.clearInterval(timer);
-  }, [autoPlayEnabled, count, isHovered, onSelect, pausedByModal, reducedMotion]);
+
+      autoRafId = window.requestAnimationFrame(tick);
+    };
+
+    autoRafId = window.requestAnimationFrame(tick);
+    return () => {
+      if (autoRafId !== null) {
+        window.cancelAnimationFrame(autoRafId);
+      }
+      stopContinuousRotationMode();
+    };
+  }, [autoPlayEnabled, count, pausedByModal, reducedMotion, step, stopContinuousRotationMode]);
 
   // Zero-re-render pointer drag / swipe handling with flick velocity sensitivity
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -330,14 +410,17 @@ const DrinkMenuWheelComponent: React.FC<DrinkMenuWheelProps> = ({
       const stepsToMove = Math.abs(dx) > 180 && velocity > 0.65 && count >= 6 ? 2 : 1;
       const dir = dx < 0 ? 1 : -1;
       const nextIdx = (activeIndexRef.current + dir * stepsToMove + count) % count;
-      onSelect(nextIdx, false);
+      onSelect(nextIdx, false, false);
       window.setTimeout(() => {
         wasDragRef.current = false;
       }, 60);
     } else {
       // Snap cleanly back to the resting angle
+      const snapped = Math.round(angleRef.current / step) * step;
+      angleRef.current = snapped;
+      setAngle(snapped);
       if (ringRef.current) {
-        ringRef.current.style.transform = `translateZ(${-radiusRef.current}px) rotateY(${-angleRef.current}deg)`;
+        ringRef.current.style.transform = `translateZ(${-radiusRef.current}px) rotateY(${-snapped}deg)`;
       }
       wasDragRef.current = false;
     }
@@ -356,15 +439,21 @@ const DrinkMenuWheelComponent: React.FC<DrinkMenuWheelProps> = ({
   const handleCardClick = (index: number) => {
     if (wasDragRef.current) return;
     bumpPause();
-    onSelect(index, index === activeIndex);
+    if (index === activeIndex) {
+      const snapped = Math.round(angleRef.current / step) * step;
+      angleRef.current = snapped;
+      setAngle(snapped);
+      if (ringRef.current) {
+        ringRef.current.style.transform = `translateZ(${-radiusRef.current}px) rotateY(${-snapped}deg)`;
+      }
+    }
+    onSelect(index, index === activeIndex, false);
   };
 
   return (
     <section
       className="w-full pt-3 pb-1 text-center select-none"
       aria-label="Drink category wheel"
-      onMouseEnter={() => setIsHovered(true)}
-      onMouseLeave={() => setIsHovered(false)}
     >
       <div
         id={wheelId}
@@ -388,9 +477,6 @@ const DrinkMenuWheelComponent: React.FC<DrinkMenuWheelProps> = ({
           <div
             ref={ringRef}
             className="bbw-ring absolute left-1/2 top-1/2 h-0 w-0"
-            style={{
-              transform: `translateZ(${-geometry.radius}px) rotateY(${-angle}deg)`,
-            }}
           >
             {categories.map((cat, i) => {
               const isActive = i === activeIndex;
@@ -504,8 +590,18 @@ const DrinkMenuWheelComponent: React.FC<DrinkMenuWheelProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  bumpPause();
-                  setAutoPlayEnabled((v) => !v);
+                  setAutoPlayEnabled((v) => {
+                    const next = !v;
+                    if (next) {
+                      pausedUntilRef.current = 0;
+                    } else {
+                      stopContinuousRotationMode();
+                      const snapped = Math.round(angleRef.current / step) * step;
+                      angleRef.current = snapped;
+                      setAngle(snapped);
+                    }
+                    return next;
+                  });
                 }}
                 aria-label={autoPlayEnabled ? 'Pause wheel rotation' : 'Resume wheel rotation'}
                 className="inline-flex min-h-[32px] items-center gap-1 rounded-full px-2 py-0.5 text-[12px] text-[var(--bbw-cocoa)] transition-colors hover:bg-[var(--bbw-soft)] hover:text-[var(--bbw-ink)] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--bbw-caramel)] cursor-pointer"

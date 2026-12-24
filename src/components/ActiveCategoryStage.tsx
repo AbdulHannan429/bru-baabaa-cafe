@@ -16,6 +16,7 @@ interface ActiveCategoryStageProps {
   stageRef?: React.RefObject<HTMLElement | null>;
   mediaFit?: 'contain' | 'cover';
   placeholderIcon?: 'cup' | 'plate';
+  skipAnimation?: boolean;
 }
 
 const stageVariants = {
@@ -53,6 +54,7 @@ const ActiveCategoryStageComponent: React.FC<ActiveCategoryStageProps> = ({
   stageRef,
   mediaFit = 'contain',
   placeholderIcon = 'cup',
+  skipAnimation = false,
 }) => {
   const [failedImageIds, setFailedImageIds] = useState<Record<string, boolean>>({});
   const [failedThumbKeys, setFailedThumbKeys] = useState<Record<string, boolean>>({});
@@ -262,6 +264,7 @@ const ActiveCategoryStageComponent: React.FC<ActiveCategoryStageProps> = ({
         {/* Zero-re-render live drag-follow 3D tilt wrapper */}
         <div
           ref={tiltWrapperRef}
+          className={skipAnimation ? 'bbw-stage-static' : undefined}
           style={{ transformStyle: 'preserve-3d' }}
         >
           <AnimatePresence mode="wait" initial={false} custom={direction}>
@@ -269,13 +272,17 @@ const ActiveCategoryStageComponent: React.FC<ActiveCategoryStageProps> = ({
               key={category.id}
               custom={direction}
               variants={stageVariants}
-              initial="enter"
+              initial={skipAnimation ? false : 'enter'}
               animate="center"
-              exit="exit"
-              transition={{
-                duration: 0.34,
-                ease: [0.22, 1, 0.36, 1],
-              }}
+              exit={skipAnimation ? { opacity: 1, transition: { duration: 0 } } : 'exit'}
+              transition={
+                skipAnimation
+                  ? { duration: 0 }
+                  : {
+                      duration: 0.34,
+                      ease: [0.22, 1, 0.36, 1],
+                    }
+              }
               style={{ transformStyle: 'preserve-3d' }}
               className="grid grid-cols-1 lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)] lg:items-start lg:gap-12"
             >

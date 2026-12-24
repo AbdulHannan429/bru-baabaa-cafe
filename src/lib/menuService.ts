@@ -24,6 +24,8 @@ import {
   CATEGORIES_COLLECTION,
   type CategoryRecord,
   MENU_ITEMS_COLLECTION,
+  MENU_LIMITS,
+  MENU_PATTERNS,
   MENU_QUERY_LIMIT,
   type MenuItemRecord,
   validateCategoryInput,
@@ -167,6 +169,8 @@ export async function fetchMenuCatalog(): Promise<MenuCatalogSnapshot> {
         description: typeof d.description === 'string' ? d.description : '',
         image: typeof d.image === 'string' ? d.image : '',
         imageAlt: typeof d.imageAlt === 'string' ? d.imageAlt : '',
+        imageUrl: typeof d.imageUrl === 'string' ? d.imageUrl : '',
+        imagePublicId: typeof d.imagePublicId === 'string' ? d.imagePublicId : '',
         order: typeof d.order === 'number' && Number.isFinite(d.order) ? d.order : 0,
       });
     });
@@ -391,6 +395,65 @@ export async function updateCategory(params: {
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
+}
+
+/**
+ * Updates only the category's custom imageUrl (and optional Cloudinary imagePublicId)
+ * in Firestore /categories/{categoryId}, without touching order, title, description, or items.
+ */
+export async function saveCategoryImage(params: {
+  category: CategoryRecord;
+  imageUrl: string;
+  imagePublicId?: string;
+}): Promise<{ imageUrl: string; imagePublicId: string }> {
+  const user = requireAdminUser();
+  const cleanUrl = params.imageUrl.trim();
+  const cleanPublicId = (params.imagePublicId ?? '').trim();
+
+  if (cleanUrl.length > MENU_LIMITS.categoryImageMax || !MENU_PATTERNS.optionalImageUrl.test(cleanUrl)) {
+    throw new Error('Category image URL must start with https://, /assets/, or /src/assets/ and contain no spaces.');
+  }
+  if (
+    cleanPublicId.length > MENU_LIMITS.categoryImagePublicIdMax ||
+    !MENU_PATTERNS.optionalPublicId.test(cleanPublicId)
+  ) {
+    throw new Error('Cloudinary public ID is invalid.');
+  }
+
+  const path = `${CATEGORIES_COLLECTION}/${params.category.id}`;
+  try {
+    await setDoc(
+      doc(db, CATEGORIES_COLLECTION, params.category.id),
+      {
+        section: params.category.section,
+        title: params.category.title.trim(),
+        description: params.category.description.trim(),
+        image: params.category.image.trim(),
+        imageAlt: params.category.imageAlt.trim() || params.category.title.trim(),
+        imageUrl: cleanUrl,
+        imagePublicId: cleanPublicId,
+        order: params.category.order,
+        updatedAt: serverTimestamp(),
+        updatedBy: user.uid,
+      },
+      { merge: true }
+    );
+    return { imageUrl: cleanUrl, imagePublicId: cleanPublicId };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+/**
+ * Removes a custom uploaded category image by clearing imageUrl and imagePublicId.
+ * Preserves the original default asset path in `image` (or shows a placeholder if none exists).
+ */
+export async function removeCategoryImage(category: CategoryRecord): Promise<void> {
+  await saveCategoryImage({
+    category,
+    imageUrl: '',
+    imagePublicId: '',
+  });
 }
 
 /**

@@ -19,10 +19,6 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    function isVerifiedUser() {
-      return isSignedIn() && request.auth.token.email_verified == true;
-    }
-
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
@@ -44,6 +40,12 @@ service cloud.firestore {
         && url.matches('^(|(https://|/(src/)?assets/)[^\\s]+)$');
     }
 
+    function isValidOptionalPublicId(pid) {
+      return pid is string
+        && pid.size() <= 200
+        && pid.matches('^[a-zA-Z0-9_\\-./]*$');
+    }
+
     function isValidOrder(val) {
       return val is int && val >= 0 && val <= 9999;
     }
@@ -58,10 +60,16 @@ service cloud.firestore {
         && data.updatedBy == request.auth.uid;
     }
 
-    // Verified admin check: bootstrapped owner email (must be email_verified) OR RBAC /admins/{uid} doc
+    // Admin check: authorized admin email allowlist OR RBAC /admins/{uid} doc
     function isAdmin() {
-      return isVerifiedUser() && (
-        request.auth.token.email == 'hannanshaikh429@gmail.com'
+      return isSignedIn() && (
+        (
+          request.auth.token.email is string
+          && request.auth.token.email.lower() in [
+            'hannanshaikh429@gmail.com',
+            'brubaabaa@gmail.com'
+          ]
+        )
         || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
     }
@@ -84,6 +92,8 @@ service cloud.firestore {
           'description',
           'image',
           'imageAlt',
+          'imageUrl',
+          'imagePublicId',
           'order',
           'updatedAt',
           'updatedBy'
@@ -98,6 +108,8 @@ service cloud.firestore {
         && isValidOptionalUrl(data.image)
         && data.imageAlt is string
         && data.imageAlt.size() <= 240
+        && (!('imageUrl' in data) || isValidOptionalUrl(data.imageUrl))
+        && (!('imagePublicId' in data) || isValidOptionalPublicId(data.imagePublicId))
         && isValidOrder(data.order)
         && isValidAuditFields(data);
     }
@@ -196,6 +208,8 @@ service cloud.firestore {
           'description',
           'image',
           'imageAlt',
+          'imageUrl',
+          'imagePublicId',
           'order',
           'updatedAt',
           'updatedBy'

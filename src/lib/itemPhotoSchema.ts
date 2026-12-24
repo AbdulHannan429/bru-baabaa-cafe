@@ -7,6 +7,10 @@ export type MenuSection = 'drinks' | 'food';
 export type PhotoFit = 'cover' | 'contain';
 
 export const BOOTSTRAPPED_ADMIN_EMAIL = 'hannanshaikh429@gmail.com';
+export const AUTHORIZED_ADMIN_EMAILS: readonly string[] = [
+  'hannanshaikh429@gmail.com',
+  'brubaabaa@gmail.com',
+];
 export const ITEM_PHOTOS_COLLECTION = 'item_photos';
 export const ITEM_PHOTOS_QUERY_LIMIT = 200;
 

@@ -52,24 +52,34 @@ for (const cat of FOOD_WHEEL_CATEGORIES) {
 }
 
 /**
- * Returns the category wheel image, falling back to the original local image
- * if a Firestore category doc has an empty image field.
+ * Returns the category wheel/stage image.
+ * Precedence: Firestore custom `imageUrl` -> category `image` -> bundled default category image -> null (fallback card).
+ * Never uses individual item photos as category images.
  */
 export function resolveCategoryImage(
   categoryId: string,
   image: string | null | undefined,
-  imageAlt: string | null | undefined
-): { image: string | null; imageAlt: string } {
+  imageAlt: string | null | undefined,
+  imageUrl?: string | null
+): { image: string | null; imageAlt: string; sourceKind: 'custom' | 'default' | 'none' } {
+  const cleanCustomUrl = typeof imageUrl === 'string' ? imageUrl.trim() : '';
   const cleanImage = typeof image === 'string' ? image.trim() : '';
   const cleanAlt = typeof imageAlt === 'string' ? imageAlt.trim() : '';
+  if (cleanCustomUrl) {
+    return { image: cleanCustomUrl, imageAlt: cleanAlt, sourceKind: 'custom' };
+  }
   if (cleanImage) {
-    return { image: cleanImage, imageAlt: cleanAlt };
+    return { image: cleanImage, imageAlt: cleanAlt, sourceKind: 'default' };
   }
   const fallback = LOCAL_CATEGORY_IMAGE_MAP[categoryId];
   if (fallback?.image) {
-    return { image: fallback.image, imageAlt: cleanAlt || fallback.imageAlt };
+    return {
+      image: fallback.image,
+      imageAlt: cleanAlt || fallback.imageAlt,
+      sourceKind: 'default',
+    };
   }
-  return { image: null, imageAlt: cleanAlt };
+  return { image: null, imageAlt: cleanAlt, sourceKind: 'none' };
 }
 
 /**
