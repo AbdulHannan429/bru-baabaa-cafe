@@ -10,20 +10,63 @@ interface ManifestEntry {
 const MANIFEST = optimizedManifest as Record<string, ManifestEntry>;
 
 const TARGET_CLOUDINARY_WIDTH: Record<ImageVariant, number> = {
-  thumb: 168,
-  wheel: 420,
-  stage: 720,
-  popup: 840,
+  thumb: 128,
+  wheel: 360,
+  stage: 640,
+  popup: 680,
+};
+
+const TARGET_CLOUDINARY_QUALITY: Record<ImageVariant, 'eco' | 'good'> = {
+  thumb: 'eco',
+  wheel: 'good',
+  stage: 'good',
+  popup: 'good',
 };
 
 const CLOUDINARY_UPLOAD_SEGMENT = '/image/upload/';
+const CLOUDINARY_DELIVERY_HOST = 'res.cloudinary.com';
+
+/**
+ * Ensures image URLs only use HTTPS or approved root-relative asset paths,
+ * blocking javascript:, data:, vbscript:, http:, and protocol-relative URLs.
+ */
+export function isSafeImageUrl(url: string): boolean {
+  const trimmed = url.trim();
+  if (!trimmed || /[\s"<>\\]/.test(trimmed)) return false;
+  if (trimmed.startsWith('/assets/') || trimmed.startsWith('/src/assets/')) {
+    return !trimmed.includes('..');
+  }
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+function isCloudinaryDeliveryUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return (
+      parsed.protocol === 'https:' &&
+      parsed.hostname === CLOUDINARY_DELIVERY_HOST &&
+      parsed.pathname.includes(CLOUDINARY_UPLOAD_SEGMENT)
+    );
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Injects Cloudinary automatic format (AVIF/WebP), quality, and width caps
  * into delivery URLs without mutating the canonical URL saved in Firestore.
  */
-export function optimizeCloudinaryUrl(url: string, width: number): string {
-  if (!url.includes('res.cloudinary.com') || !url.includes(CLOUDINARY_UPLOAD_SEGMENT)) {
+export function optimizeCloudinaryUrl(
+  url: string,
+  width: number,
+  quality: 'eco' | 'good' = 'good'
+): string {
+  if (!isCloudinaryDeliveryUrl(url)) {
     return url;
   }
   const idx = url.indexOf(CLOUDINARY_UPLOAD_SEGMENT);
@@ -37,14 +80,15 @@ export function optimizeCloudinaryUrl(url: string, width: number): string {
     return url;
   }
 
-  return `${prefix}f_auto,q_auto:good,w_${width},c_limit/${rest}`;
+  return `${prefix}f_auto,q_auto:${quality},w_${width},c_limit/${rest}`;
 }
 
 /**
  * Returns the fastest appropriate image URL for a given display slot.
- * - Bundled assets -> pre-generated crisp WebP (168px thumb or 420–720px full)
+ * - Bundled assets -> pre-generated crisp WebP (thumb or full)
  * - Cloudinary URLs -> on-the-fly AVIF/WebP + quality + mobile width limit
- * - All other URLs -> passed through safely unchanged
+ * - Other safe HTTPS / asset URLs -> passed through safely unchanged
+ * - Unsafe schemes -> rejected (returns null)
  */
 export function getOptimizedImageUrl(
   src: string | null | undefined,
@@ -62,8 +106,16 @@ export function getOptimizedImageUrl(
     return manifestEntry.full;
   }
 
-  if (trimmed.includes('res.cloudinary.com')) {
-    return optimizeCloudinaryUrl(trimmed, TARGET_CLOUDINARY_WIDTH[variant]);
+  if (!isSafeImageUrl(trimmed)) {
+    return null;
+  }
+
+  if (isCloudinaryDeliveryUrl(trimmed)) {
+    return optimizeCloudinaryUrl(
+      trimmed,
+      TARGET_CLOUDINARY_WIDTH[variant],
+      TARGET_CLOUDINARY_QUALITY[variant]
+    );
   }
 
   return trimmed;
@@ -80,8 +132,12 @@ export function getThumbPlaceholderUrl(src: string | null | undefined): string |
   if (manifestEntry?.thumb) {
     return manifestEntry.thumb;
   }
-  if (trimmed.includes('res.cloudinary.com')) {
-    return optimizeCloudinaryUrl(trimmed, TARGET_CLOUDINARY_WIDTH.thumb);
+  if (isCloudinaryDeliveryUrl(trimmed)) {
+    return optimizeCloudinaryUrl(
+      trimmed,
+      TARGET_CLOUDINARY_WIDTH.thumb,
+      TARGET_CLOUDINARY_QUALITY.thumb
+    );
   }
   return null;
 }

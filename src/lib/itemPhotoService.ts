@@ -168,6 +168,9 @@ export async function saveItemPhotoOverride(params: {
  * or clean cream placeholder.
  */
 export async function deleteItemPhotoOverride(docId: string): Promise<void> {
+  if (!auth.currentUser) {
+    throw new Error('Please sign in as an admin before deleting.');
+  }
   const path = `${ITEM_PHOTOS_COLLECTION}/${docId}`;
   try {
     await deleteDoc(doc(db, ITEM_PHOTOS_COLLECTION, docId));

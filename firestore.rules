@@ -31,13 +31,13 @@ service cloud.firestore {
       return url is string
         && url.size() >= 1
         && url.size() <= 1000
-        && url.matches('^(https://|/(src/)?assets/)[^\\s]+$');
+        && url.matches('^(https://|/(src/)?assets/)[^\\s"<>\\\\]+$');
     }
 
     function isValidOptionalUrl(url) {
       return url is string
         && url.size() <= 1000
-        && url.matches('^(|(https://|/(src/)?assets/)[^\\s]+)$');
+        && url.matches('^(|(https://|/(src/)?assets/)[^\\s"<>\\\\]+)$');
     }
 
     function isValidOptionalPublicId(pid) {

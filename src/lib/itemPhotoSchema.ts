@@ -29,7 +29,7 @@ export const SCHEMA_LIMITS = {
 export const SCHEMA_PATTERNS = {
   docId: /^[a-zA-Z0-9_-]+$/,
   categoryId: /^[a-z0-9-]+$/,
-  imageUrl: /^(https:\/\/|\/(src\/)?assets\/)[^\s]+$/,
+  imageUrl: /^(https:\/\/|\/(src\/)?assets\/)[^\s"<>\\]+$/,
 } as const;
 
 export interface ItemPhotoOverrideDoc {

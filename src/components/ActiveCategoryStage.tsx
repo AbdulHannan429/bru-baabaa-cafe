@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ChevronLeft, ChevronRight, Coffee, UtensilsCrossed } from 'lucide-react';
-import { getOptimizedImageUrl } from '../lib/imageOptimizer';
+import { getOptimizedImageUrl, getThumbPlaceholderUrl } from '../lib/imageOptimizer';
 import type { GenericWheelCategory, GenericWheelItem } from './DrinkMenuWheel';
 import { OptimizedImage } from './OptimizedImage';
 
@@ -70,6 +70,7 @@ const ActiveCategoryStageComponent: React.FC<ActiveCategoryStageProps> = ({
   const capturedPointerIdRef = useRef<number | null>(null);
 
   const stageImageSrc = getOptimizedImageUrl(category.image, 'stage');
+  const stagePlaceholderSrc = getThumbPlaceholderUrl(category.image);
   const showImage = Boolean(stageImageSrc && !failedImageIds[category.id]);
   const isCover = mediaFit === 'cover';
 
@@ -296,6 +297,7 @@ const ActiveCategoryStageComponent: React.FC<ActiveCategoryStageProps> = ({
                           <OptimizedImage
                             src={stageImageSrc}
                             fallbackSrc={category.image}
+                            placeholderSrc={stagePlaceholderSrc}
                             alt={category.imageAlt}
                             loading="eager"
                             fetchPriority="high"
@@ -399,6 +401,7 @@ const ActiveCategoryStageComponent: React.FC<ActiveCategoryStageProps> = ({
                                 fallbackSrc={item.image}
                                 alt={item.imageAlt ?? item.name}
                                 loading={idx < 6 ? 'eager' : 'lazy'}
+                                fetchPriority={idx < 3 ? 'high' : 'auto'}
                                 draggable={false}
                                 onError={() =>
                                   setFailedThumbKeys((prev) => ({

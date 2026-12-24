@@ -30,19 +30,70 @@ export function readMenuCache(): {
     const parsed = JSON.parse(raw) as Partial<CachedMenuPayload>;
     if (
       typeof parsed.savedAt !== 'number' ||
+      !Number.isFinite(parsed.savedAt) ||
       !Array.isArray(parsed.categories) ||
       !Array.isArray(parsed.items) ||
       parsed.categories.length === 0 ||
       !parsed.overrides ||
-      typeof parsed.overrides !== 'object'
+      typeof parsed.overrides !== 'object' ||
+      Array.isArray(parsed.overrides)
     ) {
       return null;
     }
+
+    const isSafeUrl = (u: unknown): boolean =>
+      typeof u === 'string' &&
+      (u === '' || /^(https:\/\/|\/(src\/)?assets\/)[^\s"<>\\]+$/.test(u));
+
+    const safeCategories = parsed.categories
+      .filter(
+        (c): c is CategoryRecord =>
+          Boolean(c) &&
+          typeof c === 'object' &&
+          typeof c.id === 'string' &&
+          (c.section === 'drinks' || c.section === 'food') &&
+          typeof c.title === 'string' &&
+          typeof c.description === 'string' &&
+          typeof c.order === 'number'
+      )
+      .map((c) => ({
+        ...c,
+        image: isSafeUrl(c.image) ? c.image : '',
+        imageUrl: isSafeUrl(c.imageUrl ?? '') ? (c.imageUrl ?? '') : '',
+      }));
+
+    if (safeCategories.length === 0) return null;
+
+    const safeItems = parsed.items.filter(
+      (i): i is MenuItemRecord =>
+        Boolean(i) &&
+        typeof i === 'object' &&
+        typeof i.id === 'string' &&
+        typeof i.categoryId === 'string' &&
+        (i.section === 'drinks' || i.section === 'food') &&
+        typeof i.name === 'string' &&
+        typeof i.price === 'string'
+    );
+
+    const safeOverrides: ItemPhotoOverridesMap = {};
+    for (const [k, v] of Object.entries(parsed.overrides)) {
+      if (
+        v &&
+        typeof v === 'object' &&
+        typeof v.imageUrl === 'string' &&
+        v.imageUrl !== '' &&
+        isSafeUrl(v.imageUrl) &&
+        (v.section === 'drinks' || v.section === 'food')
+      ) {
+        safeOverrides[k] = v;
+      }
+    }
+
     return {
-      categories: parsed.categories,
-      items: parsed.items,
+      categories: safeCategories,
+      items: safeItems,
       source: parsed.source === 'firestore' ? 'firestore' : 'local',
-      overrides: parsed.overrides,
+      overrides: safeOverrides,
       isFresh: Date.now() - parsed.savedAt < CACHE_TTL_MS,
     };
   } catch {

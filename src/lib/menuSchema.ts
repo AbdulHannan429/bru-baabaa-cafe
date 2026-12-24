@@ -33,7 +33,7 @@ export const MENU_LIMITS = {
 export const MENU_PATTERNS = {
   docId: /^[a-zA-Z0-9_-]+$/,
   categoryId: /^[a-z0-9-]+$/,
-  optionalImageUrl: /^(|(https:\/\/|\/(src\/)?assets\/)[^\s]+)$/,
+  optionalImageUrl: /^(|(https:\/\/|\/(src\/)?assets\/)[^\s"<>\\]+)$/,
   optionalPublicId: /^[a-zA-Z0-9_\-./]*$/,
 } as const;
 
