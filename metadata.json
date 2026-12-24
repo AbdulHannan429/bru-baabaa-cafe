@@ -1,0 +1,8 @@
+{
+  "name": "Bru Baabaa — Specialty Café",
+  "description": "Interactive 3D beverage showcase and digital menu for Bru Baabaa Specialty Café. Good coffee, good vibes, great conversations.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

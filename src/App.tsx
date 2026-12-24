@@ -1,0 +1,444 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { motion, MotionConfig } from 'framer-motion';
+import {
+  DrinkMenuWheel,
+  type GenericWheelCategory,
+  type GenericWheelItem,
+} from './components/DrinkMenuWheel';
+import { ActiveCategoryStage } from './components/ActiveCategoryStage';
+import { DrinkDetailModal } from './components/DrinkDetailModal';
+import { AdminPanel } from './components/AdminPanel';
+import { WHEEL_META } from './data/wheelDrinkMenu';
+import { FOOD_WHEEL_META } from './data/wheelFoodMenu';
+import {
+  fetchItemPhotoOverrides,
+  type ItemPhotoOverridesMap,
+} from './lib/itemPhotoService';
+import type { CategoryRecord, MenuItemRecord } from './lib/menuSchema';
+import {
+  buildLocalMenuSnapshot,
+  fetchMenuCatalog,
+} from './lib/menuService';
+import {
+  resolveCategoryImage,
+  resolveEffectiveItemPhoto,
+} from './lib/photoResolver';
+
+type MenuTab = 'drinks' | 'food';
+
+function getShortestDirection(from: number, to: number, count: number): 1 | -1 {
+  if (from === to) return 1;
+  let delta = ((to - from) % count + count) % count;
+  if (delta > count / 2) delta -= count;
+  return delta >= 0 ? 1 : -1;
+}
+
+function isAdminLocation(): boolean {
+  const pathname = window.location.pathname.replace(/\/+$/, '').toLowerCase();
+  const hash = window.location.hash.toLowerCase();
+  const params = new URLSearchParams(window.location.search);
+  return (
+    pathname === '/admin' ||
+    hash === '#admin' ||
+    hash === '#/admin' ||
+    params.has('admin')
+  );
+}
+
+const INITIAL_LOCAL_MENU = buildLocalMenuSnapshot();
+
+export function App() {
+  const [showAdmin, setShowAdmin] = useState<boolean>(() => isAdminLocation());
+  const [photoOverrides, setPhotoOverrides] = useState<ItemPhotoOverridesMap>({});
+  const [catalogCategories, setCatalogCategories] = useState<CategoryRecord[]>(
+    INITIAL_LOCAL_MENU.categories
+  );
+  const [catalogItems, setCatalogItems] = useState<MenuItemRecord[]>(
+    INITIAL_LOCAL_MENU.items
+  );
+  const [catalogSource, setCatalogSource] = useState<'firestore' | 'local'>('local');
+
+  const [activeTab, setActiveTab] = useState<MenuTab>('drinks');
+  const [drinkCategoryIndex, setDrinkCategoryIndex] = useState<number>(0);
+  const [foodCategoryIndex, setFoodCategoryIndex] = useState<number>(0);
+  const [drinkDirection, setDrinkDirection] = useState<1 | -1>(1);
+  const [foodDirection, setFoodDirection] = useState<1 | -1>(1);
+  const [pauseSignal, setPauseSignal] = useState<number>(0);
+  const [selectedItemIndex, setSelectedItemIndex] = useState<number | null>(null);
+  const stageRef = useRef<HTMLElement | null>(null);
+
+  // Sync admin view with /admin, /#admin, /#/admin, or ?admin and browser back/forward
+  useEffect(() => {
+    const syncRoute = () => setShowAdmin(isAdminLocation());
+    window.addEventListener('hashchange', syncRoute);
+    window.addEventListener('popstate', syncRoute);
+    return () => {
+      window.removeEventListener('hashchange', syncRoute);
+      window.removeEventListener('popstate', syncRoute);
+    };
+  }, []);
+
+  const refreshCatalog = useCallback(async () => {
+    try {
+      const snapshot = await fetchMenuCatalog();
+      setCatalogCategories(snapshot.categories);
+      setCatalogItems(snapshot.items);
+      setCatalogSource(snapshot.source);
+    } catch {
+      // Keep current/local fallback catalog safely if Firestore is unreachable
+    }
+  }, []);
+
+  // Load saved Firestore menu catalog & photo overrides once on mount (non-blocking, bounded limit(200))
+  useEffect(() => {
+    let active = true;
+
+    Promise.allSettled([fetchMenuCatalog(), fetchItemPhotoOverrides()]).then(
+      ([catalogRes, overridesRes]) => {
+        if (!active) return;
+        if (catalogRes.status === 'fulfilled') {
+          setCatalogCategories(catalogRes.value.categories);
+          setCatalogItems(catalogRes.value.items);
+          setCatalogSource(catalogRes.value.source);
+        }
+        if (overridesRes.status === 'fulfilled') {
+          setPhotoOverrides(overridesRes.value);
+        }
+      }
+    );
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleBackToMenu = useCallback(() => {
+    if (isAdminLocation()) {
+      window.history.replaceState(null, '', '/');
+    }
+    setShowAdmin(false);
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }, []);
+
+  const handleOverrideSaved = useCallback(
+    (lookupKey: string, entry: ItemPhotoOverridesMap[string]) => {
+      setPhotoOverrides((prev) => ({ ...prev, [lookupKey]: entry }));
+    },
+    []
+  );
+
+  const handleOverrideDeleted = useCallback((lookupKey: string) => {
+    setPhotoOverrides((prev) => {
+      const next = { ...prev };
+      delete next[lookupKey];
+      return next;
+    });
+  }, []);
+
+  // Assemble Drinks and Food wheel category models from the active catalog (Firestore or local fallback)
+  const { drinkWheelCategories, foodWheelCategories } = useMemo(() => {
+    const itemsByCat: Record<string, MenuItemRecord[]> = {};
+    for (const item of catalogItems) {
+      if (!itemsByCat[item.categoryId]) {
+        itemsByCat[item.categoryId] = [];
+      }
+      itemsByCat[item.categoryId].push(item);
+    }
+    for (const catId of Object.keys(itemsByCat)) {
+      itemsByCat[catId].sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
+    }
+
+    const toWheelCategory = (cat: CategoryRecord): GenericWheelCategory => {
+      const resolvedCatMedia = resolveCategoryImage(cat.id, cat.image, cat.imageAlt);
+      const catItems = itemsByCat[cat.id] ?? [];
+
+      return {
+        id: cat.id,
+        title: cat.title,
+        description: cat.description,
+        image: resolvedCatMedia.image,
+        imageAlt: resolvedCatMedia.imageAlt,
+        items: catItems.map((item) => {
+          const resolvedPhoto = resolveEffectiveItemPhoto(
+            {
+              section: cat.section,
+              categoryId: cat.id,
+              itemName: item.name,
+              photoKey: item.photoKey,
+            },
+            photoOverrides
+          );
+          return {
+            name: item.name,
+            price: item.price,
+            description: item.description || undefined,
+            image: resolvedPhoto?.src ?? null,
+            imageAlt: resolvedPhoto?.alt ?? item.name,
+            imageFit: resolvedPhoto?.fit ?? (cat.section === 'drinks' ? 'contain' : 'cover'),
+          };
+        }),
+      };
+    };
+
+    const drinks = catalogCategories
+      .filter((c) => c.section === 'drinks')
+      .map(toWheelCategory);
+    const food = catalogCategories
+      .filter((c) => c.section === 'food')
+      .map(toWheelCategory);
+
+    return {
+      drinkWheelCategories: drinks,
+      foodWheelCategories: food,
+    };
+  }, [catalogCategories, catalogItems, photoOverrides]);
+
+  // Clamp indices safely if an admin deletes categories
+  useEffect(() => {
+    if (drinkWheelCategories.length > 0 && drinkCategoryIndex >= drinkWheelCategories.length) {
+      setDrinkCategoryIndex(0);
+    }
+  }, [drinkCategoryIndex, drinkWheelCategories.length]);
+
+  useEffect(() => {
+    if (foodWheelCategories.length > 0 && foodCategoryIndex >= foodWheelCategories.length) {
+      setFoodCategoryIndex(0);
+    }
+  }, [foodCategoryIndex, foodWheelCategories.length]);
+
+  const isDrinks = activeTab === 'drinks';
+  const categories = isDrinks ? drinkWheelCategories : foodWheelCategories;
+  const activeCategoryIndex = isDrinks
+    ? Math.min(drinkCategoryIndex, Math.max(0, categories.length - 1))
+    : Math.min(foodCategoryIndex, Math.max(0, categories.length - 1));
+  const activeDirection = isDrinks ? drinkDirection : foodDirection;
+  const activeCategory = categories[activeCategoryIndex] ?? categories[0] ?? null;
+
+  const handleTabChange = useCallback((nextTab: MenuTab) => {
+    setActiveTab(nextTab);
+    setSelectedItemIndex(null);
+  }, []);
+
+  const handleSelectCategory = useCallback(
+    (index: number, fromActiveTap = false) => {
+      const count = categories.length;
+      if (count === 0) return;
+      const current = isDrinks ? drinkCategoryIndex : foodCategoryIndex;
+      const dir = getShortestDirection(current, index, count);
+
+      if (isDrinks) {
+        setDrinkDirection(dir);
+        setDrinkCategoryIndex(index);
+      } else {
+        setFoodDirection(dir);
+        setFoodCategoryIndex(index);
+      }
+      setSelectedItemIndex(null);
+
+      if (fromActiveTap && stageRef.current) {
+        const rect = stageRef.current.getBoundingClientRect();
+        if (rect.top > window.innerHeight * 0.55) {
+          stageRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      }
+    },
+    [categories.length, drinkCategoryIndex, foodCategoryIndex, isDrinks]
+  );
+
+  const handleStagePrev = useCallback(() => {
+    const count = categories.length;
+    if (count === 0) return;
+    setPauseSignal((n) => n + 1);
+    setSelectedItemIndex(null);
+    if (isDrinks) {
+      setDrinkDirection(-1);
+      setDrinkCategoryIndex((curr) => (curr - 1 + count) % count);
+    } else {
+      setFoodDirection(-1);
+      setFoodCategoryIndex((curr) => (curr - 1 + count) % count);
+    }
+  }, [categories.length, isDrinks]);
+
+  const handleStageNext = useCallback(() => {
+    const count = categories.length;
+    if (count === 0) return;
+    setPauseSignal((n) => n + 1);
+    setSelectedItemIndex(null);
+    if (isDrinks) {
+      setDrinkDirection(1);
+      setDrinkCategoryIndex((curr) => (curr + 1) % count);
+    } else {
+      setFoodDirection(1);
+      setFoodCategoryIndex((curr) => (curr + 1) % count);
+    }
+  }, [categories.length, isDrinks]);
+
+  const handleSelectItem = useCallback((idx: number, _item: GenericWheelItem) => {
+    setPauseSignal((n) => n + 1);
+    setSelectedItemIndex(idx);
+  }, []);
+
+  const handleCloseModal = useCallback(() => {
+    setSelectedItemIndex(null);
+  }, []);
+
+  if (showAdmin) {
+    return (
+      <MotionConfig reducedMotion="user">
+        <AdminPanel
+          categories={catalogCategories}
+          items={catalogItems}
+          catalogSource={catalogSource}
+          overrides={photoOverrides}
+          onCatalogRefresh={refreshCatalog}
+          onOverrideSaved={handleOverrideSaved}
+          onOverrideDeleted={handleOverrideDeleted}
+          onBackToMenu={handleBackToMenu}
+        />
+      </MotionConfig>
+    );
+  }
+
+  return (
+    <MotionConfig reducedMotion="user">
+      <div className="bbw-safe-top min-h-screen bg-[var(--bbw-bg)] text-[var(--bbw-ink)] flex flex-col">
+        {/* Exact reference specialty café header */}
+        <header className="px-5 pt-7 sm:pt-9 pb-3 text-center">
+          <p className="font-playfair m-0 text-[28px] sm:text-[31px] font-bold leading-none tracking-[-0.01em] text-[var(--bbw-ink)]">
+            {WHEEL_META.brand}
+          </p>
+          <p className="font-playfair mt-1 mb-3.5 text-[20px] sm:text-[22px] italic font-normal leading-[1.2] text-[var(--bbw-caramel)]">
+            {WHEEL_META.specialty}
+          </p>
+          <h1 className="font-playfair m-0 mb-2 text-[40px] sm:text-[48px] font-bold leading-[1.05] tracking-[-0.02em] text-[var(--bbw-ink)]">
+            {isDrinks ? WHEEL_META.title : FOOD_WHEEL_META.title}
+          </h1>
+          <p className="m-0 text-[15px] sm:text-[16px] leading-[1.5] text-[var(--bbw-cocoa)]">
+            {isDrinks ? WHEEL_META.tagline : FOOD_WHEEL_META.tagline}
+          </p>
+
+          {/* Clear Drinks | Food switch directly above the 3D wheel */}
+          <div className="mt-5 flex justify-center">
+            <div
+              role="tablist"
+              aria-label="Menu section"
+              className="inline-flex items-center rounded-full border border-[var(--bbw-line)] bg-[var(--bbw-soft)] p-1 shadow-[inset_0_1px_2px_rgba(43,26,18,0.04)]"
+            >
+              {(
+                [
+                  { id: 'drinks', label: 'Drinks' },
+                  { id: 'food', label: 'Food' },
+                ] as const
+              ).map((tab) => {
+                const selected = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    id={`tab-${tab.id}`}
+                    aria-selected={selected}
+                    aria-controls={`panel-${tab.id}`}
+                    onClick={() => handleTabChange(tab.id)}
+                    className={`relative min-h-[44px] min-w-[116px] rounded-full px-6 text-[15px] font-bold tracking-[0.02em] transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--bbw-caramel)] focus-visible:ring-offset-2 cursor-pointer ${
+                      selected
+                        ? 'text-white'
+                        : 'text-[var(--bbw-cocoa)] hover:text-[var(--bbw-ink)]'
+                    }`}
+                  >
+                    {selected && (
+                      <motion.span
+                        layoutId="menu-tab-indicator"
+                        transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+                        aria-hidden="true"
+                        className="absolute inset-0 rounded-full bg-[var(--bbw-ink)] shadow-sm"
+                      />
+                    )}
+                    <span className="relative z-10">{tab.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </header>
+
+        {/* Independent 3D circular rotating wheel per section */}
+        <div
+          id={`panel-${activeTab}`}
+          role="tabpanel"
+          aria-labelledby={`tab-${activeTab}`}
+          className="flex-1 flex flex-col"
+        >
+          {categories.length > 0 && activeCategory ? (
+            <>
+              <DrinkMenuWheel
+                key={`${activeTab}-${categories.length}`}
+                wheelId={isDrinks ? 'wheel' : 'food-wheel'}
+                categories={categories}
+                activeIndex={activeCategoryIndex}
+                onSelect={handleSelectCategory}
+                pausedByModal={selectedItemIndex !== null}
+                pauseSignal={pauseSignal}
+                mediaFit={isDrinks ? 'contain' : 'cover'}
+                hint={isDrinks ? WHEEL_META.hint : FOOD_WHEEL_META.hint}
+                ariaLabel={
+                  isDrinks
+                    ? 'Drink categories. Use the arrow keys or swipe to turn the wheel.'
+                    : 'Food categories. Use the arrow keys or swipe to turn the wheel.'
+                }
+              />
+
+              {/* Subtle divider separating wheel from active category stage */}
+              <div
+                aria-hidden="true"
+                className="mx-auto mt-4 h-px w-[min(92%,940px)] bg-gradient-to-r from-transparent via-[var(--bbw-line)] to-transparent"
+              />
+
+              {/* Active category stage with direct inline rounded thumbnails and clickable popup rows */}
+              <div className="flex-1">
+                <ActiveCategoryStage
+                  category={activeCategory}
+                  activeIndex={activeCategoryIndex}
+                  totalCount={categories.length}
+                  direction={activeDirection}
+                  onPrev={handleStagePrev}
+                  onNext={handleStageNext}
+                  onSelectItem={handleSelectItem}
+                  stageRef={stageRef}
+                  mediaFit={isDrinks ? 'contain' : 'cover'}
+                  placeholderIcon={isDrinks ? 'cup' : 'plate'}
+                />
+              </div>
+            </>
+          ) : (
+            <div className="mx-auto max-w-[460px] px-5 py-16 text-center">
+              <p className="font-playfair m-0 text-[22px] font-bold text-[var(--bbw-ink)]">
+                No {isDrinks ? 'drink' : 'food'} categories available yet
+              </p>
+              <p className="mt-2 mb-0 text-[14.5px] text-[var(--bbw-cocoa)]">
+                Please check back shortly.
+              </p>
+            </div>
+          )}
+        </div>
+
+        {/* Section-faithful footer (no admin link exposed to customers) */}
+        <footer className="mt-auto border-t border-[var(--bbw-line)]/60 px-5 pt-6 pb-8 text-center text-[14px] leading-[1.5] text-[var(--bbw-cocoa)]">
+          <p className="m-0">{isDrinks ? WHEEL_META.footer : FOOD_WHEEL_META.footer}</p>
+        </footer>
+
+        {/* Interactive item popup across all Drinks and Food categories */}
+        <DrinkDetailModal
+          category={activeCategory}
+          drinkIndex={selectedItemIndex}
+          onClose={handleCloseModal}
+          onChangeDrink={setSelectedItemIndex}
+          itemNoun={isDrinks ? 'drink' : 'dish'}
+          placeholderIcon={isDrinks ? 'cup' : 'plate'}
+        />
+      </div>
+    </MotionConfig>
+  );
+}
+
+export default App;

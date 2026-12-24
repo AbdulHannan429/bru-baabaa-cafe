@@ -1,0 +1,286 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Global Hardened Primitives ----
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidCategoryId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 64 && id.matches('^[a-z0-9\\-]+$');
+    }
+
+    function isValidUrl(url) {
+      return url is string
+        && url.size() >= 1
+        && url.size() <= 1000
+        && url.matches('^(https://|/(src/)?assets/)[^\\s]+$');
+    }
+
+    function isValidOptionalUrl(url) {
+      return url is string
+        && url.size() <= 1000
+        && url.matches('^(|(https://|/(src/)?assets/)[^\\s]+)$');
+    }
+
+    function isValidOrder(val) {
+      return val is int && val >= 0 && val <= 9999;
+    }
+
+    function isValidAuditFields(data) {
+      return data.updatedAt is timestamp
+        && data.updatedAt == request.time
+        && data.updatedBy is string
+        && data.updatedBy.size() >= 1
+        && data.updatedBy.size() <= 128
+        && data.updatedBy.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.updatedBy == request.auth.uid;
+    }
+
+    // Verified admin check: bootstrapped owner email (must be email_verified) OR RBAC /admins/{uid} doc
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'hannanshaikh429@gmail.com'
+        || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // ---- Validation Blueprints (synchronized verbatim with firebase-blueprint.json) ----
+    function isValidCategory(data) {
+      return data.keys().hasAll([
+          'section',
+          'title',
+          'description',
+          'image',
+          'imageAlt',
+          'order',
+          'updatedAt',
+          'updatedBy'
+        ])
+        && data.keys().hasOnly([
+          'section',
+          'title',
+          'description',
+          'image',
+          'imageAlt',
+          'order',
+          'updatedAt',
+          'updatedBy'
+        ])
+        && data.section is string
+        && data.section in ['drinks', 'food']
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 80
+        && data.description is string
+        && data.description.size() <= 320
+        && isValidOptionalUrl(data.image)
+        && data.imageAlt is string
+        && data.imageAlt.size() <= 240
+        && isValidOrder(data.order)
+        && isValidAuditFields(data);
+    }
+
+    function isValidMenuItem(data) {
+      return data.keys().hasAll([
+          'section',
+          'categoryId',
+          'name',
+          'description',
+          'price',
+          'order',
+          'photoKey',
+          'updatedAt',
+          'updatedBy'
+        ])
+        && data.keys().hasOnly([
+          'section',
+          'categoryId',
+          'name',
+          'description',
+          'price',
+          'order',
+          'photoKey',
+          'updatedAt',
+          'updatedBy'
+        ])
+        && data.section is string
+        && data.section in ['drinks', 'food']
+        && isValidCategoryId(data.categoryId)
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 120
+        && data.description is string
+        && data.description.size() <= 400
+        && data.price is string
+        && data.price.size() >= 1
+        && data.price.size() <= 60
+        && isValidOrder(data.order)
+        && data.photoKey is string
+        && data.photoKey.size() <= 220
+        && isValidAuditFields(data);
+    }
+
+    function isValidItemPhoto(data) {
+      return data.keys().hasAll([
+          'section',
+          'categoryId',
+          'itemName',
+          'imageUrl',
+          'imageAlt',
+          'imageFit',
+          'updatedAt',
+          'updatedBy'
+        ])
+        && data.keys().hasOnly([
+          'section',
+          'categoryId',
+          'itemName',
+          'imageUrl',
+          'imageAlt',
+          'imageFit',
+          'updatedAt',
+          'updatedBy'
+        ])
+        && data.section is string
+        && data.section in ['drinks', 'food']
+        && isValidCategoryId(data.categoryId)
+        && data.itemName is string
+        && data.itemName.size() >= 1
+        && data.itemName.size() <= 120
+        && isValidUrl(data.imageUrl)
+        && data.imageAlt is string
+        && data.imageAlt.size() <= 240
+        && data.imageFit is string
+        && data.imageFit in ['cover', 'contain']
+        && isValidAuditFields(data);
+    }
+
+    // ---- Non-PII Public Menu Categories ----
+    match /categories/{categoryId} {
+      allow get: if isValidCategoryId(categoryId);
+      allow list: if request.query.limit <= 200;
+
+      allow create: if isSignedIn()
+        && isValidCategoryId(categoryId)
+        && isValidCategory(incoming())
+        && isAdmin();
+
+      allow update: if isSignedIn()
+        && isValidCategoryId(categoryId)
+        && isValidCategory(incoming())
+        && incoming().section == existing().section
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title',
+          'description',
+          'image',
+          'imageAlt',
+          'order',
+          'updatedAt',
+          'updatedBy'
+        ])
+        && isAdmin();
+
+      allow delete: if isSignedIn()
+        && isValidCategoryId(categoryId)
+        && isAdmin();
+    }
+
+    // ---- Non-PII Public Menu Items ----
+    match /menu_items/{itemId} {
+      allow get: if isValidId(itemId);
+      allow list: if request.query.limit <= 200;
+
+      allow create: if isSignedIn()
+        && isValidId(itemId)
+        && isValidMenuItem(incoming())
+        && existsAfter(/databases/$(database)/documents/categories/$(incoming().categoryId))
+        && isAdmin();
+
+      allow update: if isSignedIn()
+        && isValidId(itemId)
+        && isValidMenuItem(incoming())
+        && incoming().section == existing().section
+        && incoming().photoKey == existing().photoKey
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'categoryId',
+          'name',
+          'description',
+          'price',
+          'order',
+          'updatedAt',
+          'updatedBy'
+        ])
+        && existsAfter(/databases/$(database)/documents/categories/$(incoming().categoryId))
+        && isAdmin();
+
+      allow delete: if isSignedIn()
+        && isValidId(itemId)
+        && isAdmin();
+    }
+
+    // ---- Non-PII Public Catalog Photo Overrides ----
+    match /item_photos/{itemKey} {
+      // Single-document public read (no PII stored)
+      allow get: if isValidId(itemKey);
+
+      // Bounded public list read matching the client's limit(200) catalog query
+      allow list: if request.query.limit <= 200;
+
+      // Admin-only create: Auth -> Static Validation -> Admin Check
+      allow create: if isSignedIn()
+        && isValidId(itemKey)
+        && isValidItemPhoto(incoming())
+        && isAdmin();
+
+      // Admin-only update: validation helper wraps entire update, immutable item key fields protected
+      allow update: if isSignedIn()
+        && isValidId(itemKey)
+        && isValidItemPhoto(incoming())
+        && incoming().section == existing().section
+        && incoming().categoryId == existing().categoryId
+        && incoming().itemName == existing().itemName
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'imageUrl',
+          'imageAlt',
+          'imageFit',
+          'updatedAt',
+          'updatedBy'
+        ])
+        && isAdmin();
+
+      // Admin-only delete (reset to bundled photo / placeholder)
+      allow delete: if isSignedIn()
+        && isValidId(itemKey)
+        && isAdmin();
+    }
+
+    // ---- RBAC Admin Registry (Console/Server Managed Only) ----
+    match /admins/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && request.auth.uid == uid;
+      allow list: if false;
+      allow create, update, delete: if false;
+    }
+  }
+}

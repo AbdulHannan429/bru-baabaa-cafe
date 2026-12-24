@@ -1,0 +1,169 @@
+@import "tailwindcss";
+
+:root {
+  --bbw-bg: #ffffff;
+  --bbw-ink: #2b1a12;
+  --bbw-cocoa: #6b4a33;
+  --bbw-caramel: #9c6a2e;
+  --bbw-line: #e2d3bb;
+  --bbw-soft: #faf5ee;
+  --bbw-font-serif: "Playfair Display", Georgia, "Times New Roman", serif;
+  --bbw-font-sans: "Lato", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+@layer base {
+  html {
+    background-color: var(--bbw-bg);
+    color: var(--bbw-ink);
+    font-family: var(--bbw-font-sans);
+    scroll-behavior: smooth;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  body {
+    margin: 0;
+    padding: 0;
+    background-color: var(--bbw-bg);
+    color: var(--bbw-ink);
+    overflow-x: clip;
+  }
+
+  ::selection {
+    background-color: var(--bbw-ink);
+    color: var(--bbw-bg);
+  }
+}
+
+.font-playfair {
+  font-family: var(--bbw-font-serif);
+}
+
+.font-lato {
+  font-family: var(--bbw-font-sans);
+}
+
+/* 3D Rotating Circular Menu Wheel */
+.bbw-scene {
+  perspective: 980px;
+  perspective-origin: 50% 48%;
+}
+
+.bbw-ring {
+  transform-style: preserve-3d;
+  transition: transform 0.8s cubic-bezier(0.2, 0.7, 0.2, 1);
+  will-change: transform;
+}
+
+.bbw-ring-dragging {
+  transition: none;
+}
+
+.bbw-card {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  box-shadow: 0 12px 22px -15px rgba(43, 26, 18, 0.45);
+  transition:
+    border-color 0.35s ease,
+    box-shadow 0.35s ease,
+    background-color 0.35s ease;
+}
+
+.bbw-card:hover {
+  border-color: #c8ad84;
+}
+
+.bbw-card-active {
+  border-color: var(--bbw-caramel);
+  box-shadow:
+    0 0 0 2px var(--bbw-caramel),
+    0 18px 28px -18px rgba(43, 26, 18, 0.5);
+}
+
+/* Stage 3D Perspective & Signature Slide-in + Gentle Sway */
+.bbw-stage {
+  perspective: 700px;
+}
+
+.bbw-drink {
+  transform-origin: 50% 75%;
+  animation:
+    bbw-slide-in 0.85s cubic-bezier(0.22, 1, 0.36, 1) both,
+    bbw-sway 6s 0.85s ease-in-out infinite alternate;
+  will-change: transform, opacity;
+}
+
+.bbw-drink-modal {
+  transform-origin: 50% 75%;
+  animation: bbw-sway 6.5s ease-in-out infinite alternate;
+}
+
+@keyframes bbw-sway {
+  from {
+    transform: translateX(-10px) rotateY(-12deg);
+  }
+  to {
+    transform: translateX(10px) rotateY(12deg);
+  }
+}
+
+@keyframes bbw-slide-in {
+  from {
+    transform: translateX(90px) rotateY(14deg);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0) rotateY(0deg);
+    opacity: 1;
+  }
+}
+
+@keyframes bbw-stage-fade {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.bbw-stage-fade {
+  animation: bbw-stage-fade 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Crisp subtle dotted price leader matching reference */
+.bbw-leader {
+  flex: 1 1 auto;
+  min-width: 14px;
+  border-bottom: 1px dotted var(--bbw-caramel);
+  transform: translateY(-4px);
+}
+
+/* Safe area top mask */
+.bbw-safe-top::before {
+  content: "";
+  position: fixed;
+  inset: 0 0 auto;
+  height: env(safe-area-inset-top, 0px);
+  z-index: 40;
+  background: var(--bbw-bg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .bbw-ring,
+  .bbw-card {
+    transition: none !important;
+  }
+  .bbw-drink,
+  .bbw-drink-modal,
+  .bbw-stage-fade {
+    animation: none !important;
+  }
+}
