@@ -154,6 +154,7 @@ const DrinkMenuWheelComponent: React.FC<DrinkMenuWheelProps> = ({
     computeGeometry(typeof window !== 'undefined' ? window.innerWidth : 390, count)
   );
   const [angle, setAngle] = useState<number>(activeIndex * step);
+  const [frontIndex, setFrontIndex] = useState<number>(activeIndex);
   const [autoPlayEnabled, setAutoPlayEnabled] = useState<boolean>(true);
   const [reducedMotion, setReducedMotion] = useState<boolean>(getPrefersReducedMotion);
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
@@ -161,11 +162,12 @@ const DrinkMenuWheelComponent: React.FC<DrinkMenuWheelProps> = ({
   const ringRef = useRef<HTMLDivElement | null>(null);
   const angleRef = useRef<number>(angle);
   const radiusRef = useRef<number>(geometry.radius);
+  const frontIndexRef = useRef<number>(activeIndex);
   const isDraggingRef = useRef<boolean>(false);
   const isAutoRotatingRef = useRef<boolean>(false);
-  const autoSteppedIndexRef = useRef<number | null>(null);
   const rafRef = useRef<number | null>(null);
-  const prevIndexRef = useRef<number>(activeIndex);
+  const prevActiveIndexRef = useRef<number>(activeIndex);
+  const selectedFromWheelRef = useRef<number | null>(null);
   const pausedUntilRef = useRef<number>(0);
   const dragStartXRef = useRef<number | null>(null);
   const dragStartYRef = useRef<number | null>(null);
@@ -176,6 +178,7 @@ const DrinkMenuWheelComponent: React.FC<DrinkMenuWheelProps> = ({
   const onSelectRef = useRef(onSelect);
 
   radiusRef.current = geometry.radius;
+  frontIndexRef.current = frontIndex;
   activeIndexRef.current = activeIndex;
   onSelectRef.current = onSelect;
 
@@ -242,27 +245,29 @@ const DrinkMenuWheelComponent: React.FC<DrinkMenuWheelProps> = ({
     }
   }, [angle, geometry.radius]);
 
-  // Shortest-path angular transition whenever activeIndex updates manually
+  // Rotate smoothly to match activeIndex ONLY when changed externally (e.g., item container arrows)
   useEffect(() => {
-    const prev = prevIndexRef.current;
+    const prev = prevActiveIndexRef.current;
     if (prev === activeIndex) return;
-    prevIndexRef.current = activeIndex;
+    prevActiveIndexRef.current = activeIndex;
 
-    // Auto-rotation already drove angleRef continuously; don't snap or jump
-    if (autoSteppedIndexRef.current === activeIndex) {
-      autoSteppedIndexRef.current = null;
+    // Wheel click already rotated and updated frontIndex directly
+    if (selectedFromWheelRef.current === activeIndex) {
+      selectedFromWheelRef.current = null;
       return;
     }
-    autoSteppedIndexRef.current = null;
+    selectedFromWheelRef.current = null;
 
-    let delta = ((activeIndex - prev) % count + count) % count;
+    const currentFront = frontIndexRef.current;
+    let delta = ((activeIndex - currentFront) % count + count) % count;
     if (delta > count / 2) delta -= count;
-    const baseAngle = angleRef.current;
-    const nearestSnapped = Math.round(baseAngle / step) * step;
-    const targetAngle =
-      isAutoRotatingRef.current ? nearestSnapped + delta * step : baseAngle + delta * step;
+    const nearestSnapped = Math.round(angleRef.current / step) * step;
+    const targetAngle = nearestSnapped + delta * step;
+
     stopContinuousRotationMode();
     angleRef.current = targetAngle;
+    frontIndexRef.current = activeIndex;
+    setFrontIndex(activeIndex);
     setAngle(targetAngle);
   }, [activeIndex, count, step, stopContinuousRotationMode]);
 
@@ -277,23 +282,44 @@ const DrinkMenuWheelComponent: React.FC<DrinkMenuWheelProps> = ({
     });
   }, []);
 
+  // Rotate wheel independently by relative card offset without altering the top item container
+  const stepWheelBy = useCallback(
+    (steps: number) => {
+      bumpPause();
+      const nearestSnapped = Math.round(angleRef.current / step) * step;
+      const targetAngle = nearestSnapped + steps * step;
+      const rawIdx = Math.round(targetAngle / step);
+      const nextIdx = ((rawIdx % count) + count) % count;
+
+      angleRef.current = targetAngle;
+      frontIndexRef.current = nextIdx;
+      setFrontIndex(nextIdx);
+      setAngle(targetAngle);
+      if (ringRef.current) {
+        ringRef.current.style.transform = `translateZ(${-radiusRef.current}px) rotateY(${-targetAngle}deg)`;
+      }
+    },
+    [bumpPause, count, step]
+  );
+
   const goPrev = useCallback(() => {
-    bumpPause();
-    onSelect((activeIndexRef.current - 1 + count) % count, false, false);
-  }, [bumpPause, count, onSelect]);
+    stepWheelBy(-1);
+  }, [stepWheelBy]);
 
   const goNext = useCallback(() => {
-    bumpPause();
-    onSelect((activeIndexRef.current + 1) % count, false, false);
-  }, [bumpPause, count, onSelect]);
+    stepWheelBy(1);
+  }, [stepWheelBy]);
 
-  // Continuous smooth 60fps auto-rotation (1 card every 2200ms, never sits still unless paused or interacted with)
+  // Continuous smooth 60fps auto-rotation (independent of the top item container)
   useEffect(() => {
     if (reducedMotion || !autoPlayEnabled || pausedByModal || count <= 1) {
       stopContinuousRotationMode();
       // Align cleanly to nearest full card when stopped
       const snapped = Math.round(angleRef.current / step) * step;
+      const normalized = ((Math.round(snapped / step) % count) + count) % count;
       angleRef.current = snapped;
+      frontIndexRef.current = normalized;
+      setFrontIndex(normalized);
       setAngle(snapped);
       return;
     }
@@ -321,12 +347,12 @@ const DrinkMenuWheelComponent: React.FC<DrinkMenuWheelProps> = ({
         if (ringRef.current) {
           ringRef.current.style.transform = `translateZ(${-radiusRef.current}px) rotateY(${-nextAngle}deg)`;
         }
-        // Keep activeIndex & lower section synced with front-most card without triggering stage animations
+        // Update ONLY the wheel's local front-most visual index — never touch the top item container
         const rawIdx = Math.round(nextAngle / step);
         const normalizedIdx = ((rawIdx % count) + count) % count;
-        if (normalizedIdx !== activeIndexRef.current) {
-          autoSteppedIndexRef.current = normalizedIdx;
-          onSelectRef.current(normalizedIdx, false, true);
+        if (normalizedIdx !== frontIndexRef.current) {
+          frontIndexRef.current = normalizedIdx;
+          setFrontIndex(normalizedIdx);
         }
       }
 
@@ -405,19 +431,20 @@ const DrinkMenuWheelComponent: React.FC<DrinkMenuWheelProps> = ({
     const shouldTurn = Math.abs(dx) > 34 || (Math.abs(dx) > 18 && velocity > 0.35);
 
     if (shouldTurn) {
-      bumpPause();
       // Fast wide swipe can advance cleanly by 2 cards if velocity is high
       const stepsToMove = Math.abs(dx) > 180 && velocity > 0.65 && count >= 6 ? 2 : 1;
       const dir = dx < 0 ? 1 : -1;
-      const nextIdx = (activeIndexRef.current + dir * stepsToMove + count) % count;
-      onSelect(nextIdx, false, false);
+      stepWheelBy(dir * stepsToMove);
       window.setTimeout(() => {
         wasDragRef.current = false;
       }, 60);
     } else {
       // Snap cleanly back to the resting angle
       const snapped = Math.round(angleRef.current / step) * step;
+      const normalized = ((Math.round(snapped / step) % count) + count) % count;
       angleRef.current = snapped;
+      frontIndexRef.current = normalized;
+      setFrontIndex(normalized);
       setAngle(snapped);
       if (ringRef.current) {
         ringRef.current.style.transform = `translateZ(${-radiusRef.current}px) rotateY(${-snapped}deg)`;
@@ -439,21 +466,35 @@ const DrinkMenuWheelComponent: React.FC<DrinkMenuWheelProps> = ({
   const handleCardClick = (index: number) => {
     if (wasDragRef.current) return;
     bumpPause();
-    if (index === activeIndex) {
-      const snapped = Math.round(angleRef.current / step) * step;
-      angleRef.current = snapped;
-      setAngle(snapped);
-      if (ringRef.current) {
-        ringRef.current.style.transform = `translateZ(${-radiusRef.current}px) rotateY(${-snapped}deg)`;
-      }
+
+    // Rotate the wheel shortest-path to center the tapped card
+    const currentFront = frontIndexRef.current;
+    let delta = ((index - currentFront) % count + count) % count;
+    if (delta > count / 2) delta -= count;
+    const nearestSnapped = Math.round(angleRef.current / step) * step;
+    const targetAngle = nearestSnapped + delta * step;
+
+    angleRef.current = targetAngle;
+    frontIndexRef.current = index;
+    setFrontIndex(index);
+    setAngle(targetAngle);
+    if (ringRef.current) {
+      ringRef.current.style.transform = `translateZ(${-radiusRef.current}px) rotateY(${-targetAngle}deg)`;
     }
-    onSelect(index, index === activeIndex, false);
+
+    // Update the top item container ONLY on explicit category selection
+    if (index !== activeIndexRef.current) {
+      selectedFromWheelRef.current = index;
+      onSelectRef.current(index, false, false);
+    } else {
+      onSelectRef.current(index, true, false);
+    }
   };
 
   return (
     <section
-      className="w-full pt-3 pb-1 text-center select-none"
-      aria-label="Drink category wheel"
+      className="relative isolate w-full overflow-x-clip pt-3 pb-1 text-center select-none"
+      aria-label="Category wheel"
     >
       <div
         id={wheelId}
@@ -479,9 +520,10 @@ const DrinkMenuWheelComponent: React.FC<DrinkMenuWheelProps> = ({
             className="bbw-ring absolute left-1/2 top-1/2 h-0 w-0"
           >
             {categories.map((cat, i) => {
-              const isActive = i === activeIndex;
-              // Calculate shortest circular distance so far-back cards gently dim for depth
-              let dist = Math.abs(i - activeIndex);
+              const isSelected = i === activeIndex;
+              const isFront = i === frontIndex;
+              // Calculate shortest circular distance from the wheel's front-most card so depth dimming follows rotation
+              let dist = Math.abs(i - frontIndex);
               if (dist > count / 2) dist = count - dist;
               const cardOpacity =
                 dist === 0 ? 1 : dist === 1 ? 0.94 : dist === 2 ? 0.8 : dist === 3 ? 0.62 : 0.36;
@@ -494,10 +536,10 @@ const DrinkMenuWheelComponent: React.FC<DrinkMenuWheelProps> = ({
                   key={cat.id}
                   type="button"
                   onClick={() => handleCardClick(i)}
-                  aria-pressed={isActive}
-                  aria-label={`${cat.title}${isActive ? ' (selected)' : ''}`}
+                  aria-pressed={isSelected}
+                  aria-label={`${cat.title}${isSelected ? ' (selected)' : ''}`}
                   className={`bbw-card absolute flex flex-col items-center justify-center rounded-2xl border bg-white px-2.5 py-2.5 text-center text-[var(--bbw-ink)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--bbw-caramel)] ${
-                    isActive
+                    isSelected
                       ? 'bbw-card-active border-[var(--bbw-caramel)]'
                       : 'border-[var(--bbw-line)]'
                   }`}
@@ -507,7 +549,7 @@ const DrinkMenuWheelComponent: React.FC<DrinkMenuWheelProps> = ({
                     left: `${-geometry.cardWidth / 2}px`,
                     top: `${-geometry.cardHeight / 2}px`,
                     transform: `rotateY(${i * step}deg) translateZ(${geometry.radius}px)${
-                      isActive ? ' scale(1.03)' : ''
+                      isFront ? ' scale(1.03)' : ''
                     }`,
                     opacity: cardOpacity,
                   }}
@@ -578,11 +620,11 @@ const DrinkMenuWheelComponent: React.FC<DrinkMenuWheelProps> = ({
         </p>
         <div className="mt-2.5 flex items-center justify-center gap-3 text-[12px] text-[var(--bbw-cocoa)]">
           <span className="tabular-nums tracking-[0.06em]">
-            {activeIndex + 1} / {count}
+            {frontIndex + 1} / {count}
           </span>
           <span aria-hidden="true" className="h-3 w-px bg-[var(--bbw-line)]" />
           <span className="font-playfair italic text-[13px] text-[var(--bbw-caramel)]">
-            {categories[activeIndex]?.title}
+            {categories[frontIndex]?.title}
           </span>
           {!reducedMotion && (
             <>
@@ -597,7 +639,10 @@ const DrinkMenuWheelComponent: React.FC<DrinkMenuWheelProps> = ({
                     } else {
                       stopContinuousRotationMode();
                       const snapped = Math.round(angleRef.current / step) * step;
+                      const normalized = ((Math.round(snapped / step) % count) + count) % count;
                       angleRef.current = snapped;
+                      frontIndexRef.current = normalized;
+                      setFrontIndex(normalized);
                       setAngle(snapped);
                     }
                     return next;

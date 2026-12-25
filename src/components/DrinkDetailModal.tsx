@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ChevronLeft, ChevronRight, Coffee, UtensilsCrossed, X } from 'lucide-react';
 import { formatDrinkDisplayPrice } from '../data/wheelDrinkMenu';
@@ -173,7 +174,7 @@ const DrinkDetailModalComponent: React.FC<DrinkDetailModalProps> = ({
   const isContain = item?.imageFit === 'contain';
   const PlaceholderIcon = placeholderIcon === 'plate' ? UtensilsCrossed : Coffee;
 
-  return (
+  const modalTree = (
     <AnimatePresence>
       {isOpen && category && item && drinkIndex !== null && (
         <motion.div
@@ -183,19 +184,19 @@ const DrinkDetailModalComponent: React.FC<DrinkDetailModalProps> = ({
           exit={{ opacity: 0 }}
           transition={{ duration: 0.22, ease: 'easeOut' }}
           onClick={onClose}
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#2b1a12]/48 p-0 sm:p-6 backdrop-blur-[3px]"
+          className="fixed inset-0 z-50 flex items-start sm:items-center justify-center bg-[#2b1a12]/48 px-3 sm:px-6 pt-[max(1.25rem,min(7dvh,4rem),env(safe-area-inset-top,0px))] pb-4 sm:py-6 backdrop-blur-[3px]"
           role="dialog"
           aria-modal="true"
           aria-labelledby="drink-detail-title"
         >
           <motion.div
             key="drink-modal-panel"
-            initial={{ opacity: 0, y: 30, scale: 0.96 }}
+            initial={{ opacity: 0, y: 180, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 20, scale: 0.97 }}
-            transition={{ type: 'spring', stiffness: 360, damping: 30, mass: 0.9 }}
+            exit={{ opacity: 0, y: 140, scale: 0.98 }}
+            transition={{ type: 'spring', stiffness: 320, damping: 32, mass: 0.9 }}
             onClick={(e) => e.stopPropagation()}
-            className="relative flex w-full max-w-[460px] max-h-[calc(100dvh-0.5rem)] sm:max-h-[calc(100dvh-2.5rem)] flex-col overflow-y-auto rounded-t-3xl sm:rounded-3xl border border-[var(--bbw-line)] bg-white px-5 sm:px-6 pt-3 sm:pt-5 pb-[max(0.875rem,env(safe-area-inset-bottom,0px))] sm:pb-6 shadow-2xl"
+            className="relative flex w-full max-w-[460px] max-h-[calc(100dvh-max(2.5rem,env(safe-area-inset-top,0px)+env(safe-area-inset-bottom,0px)+1.5rem))] sm:max-h-[calc(100dvh-2.5rem)] flex-col overflow-y-auto rounded-3xl border border-[var(--bbw-line)] bg-white px-5 sm:px-6 pt-3 sm:pt-5 pb-4 sm:pb-6 shadow-2xl"
           >
             {/* Subtle mobile grab handle */}
             <div
@@ -327,6 +328,12 @@ const DrinkDetailModalComponent: React.FC<DrinkDetailModalProps> = ({
       )}
     </AnimatePresence>
   );
+
+  if (typeof document === 'undefined') {
+    return modalTree;
+  }
+
+  return createPortal(modalTree, document.body);
 };
 
 export const DrinkDetailModal = React.memo(DrinkDetailModalComponent);

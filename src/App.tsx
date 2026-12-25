@@ -81,7 +81,6 @@ export function App() {
   const [foodDirection, setFoodDirection] = useState<1 | -1>(1);
   const [pauseSignal, setPauseSignal] = useState<number>(0);
   const [selectedItemIndex, setSelectedItemIndex] = useState<number | null>(null);
-  const [isAutoStageUpdate, setIsAutoStageUpdate] = useState<boolean>(false);
   const stageRef = useRef<HTMLElement | null>(null);
   const overridesRef = useRef<ItemPhotoOverridesMap>(photoOverrides);
   const categoriesRef = useRef<CategoryRecord[]>(catalogCategories);
@@ -312,18 +311,15 @@ export function App() {
   const activeCategory = categories[activeCategoryIndex] ?? categories[0] ?? null;
 
   const handleTabChange = useCallback((nextTab: MenuTab) => {
-    setIsAutoStageUpdate(false);
     setActiveTab(nextTab);
     setSelectedItemIndex(null);
   }, []);
 
   const handleSelectCategory = useCallback(
-    (index: number, fromActiveTap = false, fromAutoRotate = false) => {
+    (index: number, _fromActiveTap = false, fromAutoRotate = false) => {
       const list = isDrinks ? drinkWheelCategories : foodWheelCategories;
       const count = list.length;
       if (count === 0) return;
-
-      setIsAutoStageUpdate(fromAutoRotate);
 
       if (isDrinks) {
         setDrinkCategoryIndex((current) => {
@@ -339,13 +335,6 @@ export function App() {
       if (!fromAutoRotate) {
         setSelectedItemIndex(null);
       }
-
-      if (fromActiveTap && stageRef.current) {
-        const rect = stageRef.current.getBoundingClientRect();
-        if (rect.top > window.innerHeight * 0.55) {
-          stageRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }
-      }
     },
     [drinkWheelCategories, foodWheelCategories, isDrinks]
   );
@@ -353,7 +342,6 @@ export function App() {
   const handleStagePrev = useCallback(() => {
     const count = isDrinks ? drinkWheelCategories.length : foodWheelCategories.length;
     if (count === 0) return;
-    setIsAutoStageUpdate(false);
     setPauseSignal((n) => n + 1);
     setSelectedItemIndex(null);
     if (isDrinks) {
@@ -368,7 +356,6 @@ export function App() {
   const handleStageNext = useCallback(() => {
     const count = isDrinks ? drinkWheelCategories.length : foodWheelCategories.length;
     if (count === 0) return;
-    setIsAutoStageUpdate(false);
     setPauseSignal((n) => n + 1);
     setSelectedItemIndex(null);
     if (isDrinks) {
@@ -433,7 +420,7 @@ export function App() {
             {isDrinks ? WHEEL_META.tagline : FOOD_WHEEL_META.tagline}
           </p>
 
-          {/* Clear Drinks | Food switch directly above the 3D wheel */}
+          {/* Clear Drinks | Food switch directly above the item container */}
           <div className="mt-5 flex justify-center">
             <div
               role="tablist"
@@ -478,7 +465,7 @@ export function App() {
           </div>
         </header>
 
-        {/* Independent 3D circular rotating wheel per section */}
+        {/* Stationary item container at top, horizontal 3D rotating category wheel below */}
         <div
           id={`panel-${activeTab}`}
           role="tabpanel"
@@ -487,31 +474,8 @@ export function App() {
         >
           {categories.length > 0 && activeCategory ? (
             <>
-              <DrinkMenuWheel
-                key={`${activeTab}-${categories.length}`}
-                wheelId={isDrinks ? 'wheel' : 'food-wheel'}
-                categories={categories}
-                activeIndex={activeCategoryIndex}
-                onSelect={handleSelectCategory}
-                pausedByModal={selectedItemIndex !== null}
-                pauseSignal={pauseSignal}
-                mediaFit={isDrinks ? 'contain' : 'cover'}
-                hint={isDrinks ? WHEEL_META.hint : FOOD_WHEEL_META.hint}
-                ariaLabel={
-                  isDrinks
-                    ? 'Drink categories. Use the arrow keys or swipe to turn the wheel.'
-                    : 'Food categories. Use the arrow keys or swipe to turn the wheel.'
-                }
-              />
-
-              {/* Subtle divider separating wheel from active category stage */}
-              <div
-                aria-hidden="true"
-                className="mx-auto mt-4 h-px w-[min(92%,940px)] bg-gradient-to-r from-transparent via-[var(--bbw-line)] to-transparent"
-              />
-
-              {/* Active category stage with direct inline rounded thumbnails and clickable popup rows */}
-              <div className="flex-1">
+              {/* Stationary, fixed-height item container (independent from the wheel) */}
+              <div className="relative w-full shrink-0">
                 <ActiveCategoryStage
                   category={activeCategory}
                   activeIndex={activeCategoryIndex}
@@ -523,7 +487,33 @@ export function App() {
                   stageRef={stageRef}
                   mediaFit={isDrinks ? 'contain' : 'cover'}
                   placeholderIcon={isDrinks ? 'cup' : 'plate'}
-                  skipAnimation={isAutoStageUpdate}
+                  skipAnimation={true}
+                />
+              </div>
+
+              {/* Subtle divider separating item container from category wheel */}
+              <div
+                aria-hidden="true"
+                className="mx-auto my-2 h-px w-[min(92%,940px)] shrink-0 bg-gradient-to-r from-transparent via-[var(--bbw-line)] to-transparent"
+              />
+
+              {/* Independent horizontal 3D rotating category wheel below the item container */}
+              <div className="relative w-full shrink-0 pt-1 pb-5">
+                <DrinkMenuWheel
+                  key={`${activeTab}-${categories.length}`}
+                  wheelId={isDrinks ? 'wheel' : 'food-wheel'}
+                  categories={categories}
+                  activeIndex={activeCategoryIndex}
+                  onSelect={handleSelectCategory}
+                  pausedByModal={selectedItemIndex !== null}
+                  pauseSignal={pauseSignal}
+                  mediaFit={isDrinks ? 'contain' : 'cover'}
+                  hint={isDrinks ? WHEEL_META.hint : FOOD_WHEEL_META.hint}
+                  ariaLabel={
+                    isDrinks
+                      ? 'Drink categories. Swipe to browse and tap a category to view items.'
+                      : 'Food categories. Swipe to browse and tap a category to view items.'
+                  }
                 />
               </div>
             </>
