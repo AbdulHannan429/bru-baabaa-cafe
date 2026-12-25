@@ -474,8 +474,8 @@ export function App() {
         >
           {categories.length > 0 && activeCategory ? (
             <>
-              {/* Stationary, fixed-height item container (independent from the wheel) */}
-              <div className="relative w-full shrink-0">
+              {/* Stationary item container in normal document flow above the sticky wheel */}
+              <div className="relative w-full flex-1">
                 <ActiveCategoryStage
                   category={activeCategory}
                   activeIndex={activeCategoryIndex}
@@ -491,14 +491,14 @@ export function App() {
                 />
               </div>
 
-              {/* Subtle divider separating item container from category wheel */}
+              {/* Subtle divider (desktop static layout) */}
               <div
                 aria-hidden="true"
-                className="mx-auto my-2 h-px w-[min(92%,940px)] shrink-0 bg-gradient-to-r from-transparent via-[var(--bbw-line)] to-transparent"
+                className="hidden lg:block mx-auto my-2 h-px w-[min(92%,940px)] shrink-0 bg-gradient-to-r from-transparent via-[var(--bbw-line)] to-transparent"
               />
 
-              {/* Independent horizontal 3D rotating category wheel below the item container */}
-              <div className="relative w-full shrink-0 pt-1 pb-5">
+              {/* Sticky bottom 3D category wheel on mobile/tablet; normal flow below items on desktop */}
+              <div className="sticky bottom-0 z-30 lg:static lg:z-auto w-full shrink-0 border-t border-[var(--bbw-line)] bg-[var(--bbw-bg)]/95 backdrop-blur-md shadow-[0_-10px_28px_-18px_rgba(43,26,18,0.28)] pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] lg:border-t-0 lg:bg-transparent lg:backdrop-blur-none lg:shadow-none lg:pt-1 lg:pb-5">
                 <DrinkMenuWheel
                   key={`${activeTab}-${categories.length}`}
                   wheelId={isDrinks ? 'wheel' : 'food-wheel'}

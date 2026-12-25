@@ -78,21 +78,21 @@ function computeGeometry(viewportWidth: number, count: number): WheelGeometry {
         picHeight: 112,
       };
     }
-    const cardWidth = 136;
-    const gap = 28;
+    const cardWidth = 118;
+    const gap = 22;
     const radius = Math.round((cardWidth + gap) / 2 / Math.tan(Math.PI / count));
     return {
       cardWidth,
-      cardHeight: 196,
+      cardHeight: 152,
       radius,
-      wheelHeight: 248,
-      sceneHeight: 234,
-      picHeight: 100,
+      wheelHeight: 168,
+      sceneHeight: 164,
+      picHeight: 82,
     };
   }
 
-  // Matches exact proportions on mobile (120x190, R=round(60/tan(pi/N)))
-  // and scales gently with clean spacing on tablet/desktop viewports.
+  // Matches exact proportions on tablet/desktop viewports and uses a compact
+  // sticky-bottom height on mobile so plenty of menu items remain visible.
   if (viewportWidth >= 1024) {
     const cardWidth = 144;
     const gap = 12;
@@ -119,15 +119,15 @@ function computeGeometry(viewportWidth: number, count: number): WheelGeometry {
       picHeight: 120,
     };
   }
-  const cardWidth = 120;
+  const cardWidth = 108;
   const radius = Math.round(cardWidth / 2 / Math.tan(Math.PI / count));
   return {
     cardWidth,
-    cardHeight: 190,
+    cardHeight: 148,
     radius,
-    wheelHeight: 246,
-    sceneHeight: 230,
-    picHeight: 110,
+    wheelHeight: 164,
+    sceneHeight: 160,
+    picHeight: 80,
   };
 }
 
@@ -493,7 +493,7 @@ const DrinkMenuWheelComponent: React.FC<DrinkMenuWheelProps> = ({
 
   return (
     <section
-      className="relative isolate w-full overflow-x-clip pt-3 pb-1 text-center select-none"
+      className="relative isolate w-full overflow-x-clip pt-1.5 sm:pt-3 pb-0.5 sm:pb-1 text-center select-none"
       aria-label="Category wheel"
     >
       <div
@@ -614,11 +614,11 @@ const DrinkMenuWheelComponent: React.FC<DrinkMenuWheelProps> = ({
       </div>
 
       {/* Hint + quiet position counter & optional auto-rotate pause toggle */}
-      <div className="mx-auto max-w-[540px] px-4 pt-1">
-        <p className="text-[13px] leading-snug text-[var(--bbw-cocoa)]">
+      <div className="mx-auto max-w-[540px] px-4 pt-0.5 sm:pt-1">
+        <p className="hidden sm:block text-[13px] leading-snug text-[var(--bbw-cocoa)]">
           {hint}
         </p>
-        <div className="mt-2.5 flex items-center justify-center gap-3 text-[12px] text-[var(--bbw-cocoa)]">
+        <div className="mt-1 sm:mt-2.5 flex items-center justify-center gap-3 text-[12px] text-[var(--bbw-cocoa)]">
           <span className="tabular-nums tracking-[0.06em]">
             {frontIndex + 1} / {count}
           </span>

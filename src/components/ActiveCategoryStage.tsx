@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useState } from 'react';
 import { ChevronLeft, ChevronRight, Coffee, UtensilsCrossed } from 'lucide-react';
 import { getOptimizedImageUrl, getThumbPlaceholderUrl } from '../lib/imageOptimizer';
 import type { GenericWheelCategory, GenericWheelItem } from './DrinkMenuWheel';
@@ -33,19 +33,11 @@ const ActiveCategoryStageComponent: React.FC<ActiveCategoryStageProps> = ({
 }) => {
   const [failedImageIds, setFailedImageIds] = useState<Record<string, boolean>>({});
   const [failedThumbKeys, setFailedThumbKeys] = useState<Record<string, boolean>>({});
-  const listRef = useRef<HTMLUListElement | null>(null);
 
   const stageImageSrc = getOptimizedImageUrl(category.image, 'stage');
   const stagePlaceholderSrc = getThumbPlaceholderUrl(category.image);
   const showImage = Boolean(stageImageSrc && !failedImageIds[category.id]);
   const isCover = mediaFit === 'cover';
-
-  // Reset internal item scroll cleanly to top whenever a new category is selected
-  useEffect(() => {
-    if (listRef.current) {
-      listRef.current.scrollTop = 0;
-    }
-  }, [category.id]);
 
   const handleStageKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
     if (e.key === 'ArrowRight') {
@@ -68,7 +60,7 @@ const ActiveCategoryStageComponent: React.FC<ActiveCategoryStageProps> = ({
       aria-roledescription="carousel"
       aria-label={`${category.title} category details. Use the arrows or tap a category in the wheel below to switch.`}
       onKeyDown={handleStageKeyDown}
-      className="bbw-stage-static relative isolate mx-auto w-full max-w-[540px] lg:max-w-[1060px] px-4 sm:px-6 lg:px-16 pt-3 sm:pt-4 pb-3 sm:pb-5 outline-none focus-visible:ring-2 focus-visible:ring-[var(--bbw-caramel)] rounded-2xl overflow-x-clip"
+      className="bbw-stage-static relative isolate mx-auto w-full max-w-[540px] lg:max-w-[1060px] px-4 sm:px-6 lg:px-16 pt-3 sm:pt-4 pb-8 sm:pb-10 lg:pb-8 outline-none focus-visible:ring-2 focus-visible:ring-[var(--bbw-caramel)] rounded-2xl overflow-x-clip"
     >
       {/* Desktop flanking arrows */}
       <button
@@ -76,7 +68,7 @@ const ActiveCategoryStageComponent: React.FC<ActiveCategoryStageProps> = ({
         data-stage-arrow="true"
         onClick={onPrev}
         aria-label="Previous category details"
-        className="hidden lg:flex absolute left-2 top-1/2 -translate-y-1/2 z-20 h-11 w-11 items-center justify-center rounded-full border border-[var(--bbw-caramel)] bg-white/95 text-[var(--bbw-ink)] shadow-sm hover:bg-[var(--bbw-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--bbw-caramel)] focus-visible:ring-offset-2 cursor-pointer"
+        className="hidden lg:flex absolute left-2 top-52 -translate-y-1/2 z-20 h-11 w-11 items-center justify-center rounded-full border border-[var(--bbw-caramel)] bg-white/95 text-[var(--bbw-ink)] shadow-sm hover:bg-[var(--bbw-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--bbw-caramel)] focus-visible:ring-offset-2 cursor-pointer"
       >
         <ChevronLeft className="h-5 w-5" strokeWidth={1.75} aria-hidden="true" />
       </button>
@@ -85,16 +77,16 @@ const ActiveCategoryStageComponent: React.FC<ActiveCategoryStageProps> = ({
         data-stage-arrow="true"
         onClick={onNext}
         aria-label="Next category details"
-        className="hidden lg:flex absolute right-2 top-1/2 -translate-y-1/2 z-20 h-11 w-11 items-center justify-center rounded-full border border-[var(--bbw-caramel)] bg-white/95 text-[var(--bbw-ink)] shadow-sm hover:bg-[var(--bbw-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--bbw-caramel)] focus-visible:ring-offset-2 cursor-pointer"
+        className="hidden lg:flex absolute right-2 top-52 -translate-y-1/2 z-20 h-11 w-11 items-center justify-center rounded-full border border-[var(--bbw-caramel)] bg-white/95 text-[var(--bbw-ink)] shadow-sm hover:bg-[var(--bbw-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--bbw-caramel)] focus-visible:ring-offset-2 cursor-pointer"
       >
         <ChevronRight className="h-5 w-5" strokeWidth={1.75} aria-hidden="true" />
       </button>
 
-      {/* Fixed-height, stationary item container (never resizes or shifts the wheel below) */}
-      <div className="relative h-[450px] sm:h-[500px] lg:h-[420px] w-full overflow-hidden select-none">
-        <div className="grid h-full w-full grid-cols-1 grid-rows-[auto_minmax(0,1fr)] lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)] lg:grid-rows-1 lg:items-stretch lg:gap-12">
+      {/* Stationary item container in normal vertical flow above the sticky wheel */}
+      <div className="relative w-full select-none">
+        <div className="grid w-full grid-cols-1 lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)] lg:items-start lg:gap-12">
           {/* Left / Top: Stationary category image with mobile arrows centered on the photo */}
-          <div className="relative flex h-[176px] sm:h-[216px] lg:h-full w-full shrink-0 items-center justify-center px-11 lg:px-0">
+          <div className="relative flex h-[200px] sm:h-[240px] lg:h-[360px] w-full shrink-0 items-center justify-center px-11 lg:px-0">
             <button
               type="button"
               data-stage-arrow="true"
@@ -171,25 +163,24 @@ const ActiveCategoryStageComponent: React.FC<ActiveCategoryStageProps> = ({
             </div>
           </div>
 
-          {/* Right / Bottom: Fixed heading & independently scrollable item list */}
-          <div className="flex min-h-0 min-w-0 flex-col overflow-hidden pt-2 lg:pt-3">
-            <div className="shrink-0 border-b border-[var(--bbw-line)] pb-2.5 sm:pb-3">
+          {/* Right / Bottom: Heading & natural vertical scrolling item list */}
+          <div className="min-w-0 pt-2 lg:pt-4">
+            <div className="border-b border-[var(--bbw-line)] pb-2.5 sm:pb-3">
               <div className="flex items-baseline justify-between gap-4">
-                <h2 className="font-playfair m-0 truncate text-[24px] sm:text-[28px] lg:text-[32px] font-bold leading-[1.15] text-[var(--bbw-ink)]">
+                <h2 className="font-playfair m-0 text-[24px] sm:text-[28px] lg:text-[32px] font-bold leading-[1.15] text-[var(--bbw-ink)]">
                   {category.title}
                 </h2>
                 <span className="shrink-0 text-[12px] tracking-[0.06em] text-[var(--bbw-cocoa)] tabular-nums">
                   {activeIndex + 1} / {totalCount}
                 </span>
               </div>
-              <p className="mt-1 mb-0 line-clamp-2 text-[14px] sm:text-[15px] leading-[1.45] text-[var(--bbw-cocoa)]">
+              <p className="mt-1 mb-0 text-[14px] sm:text-[15px] leading-[1.5] text-[var(--bbw-cocoa)]">
                 {category.description}
               </p>
             </div>
 
             <ul
-              ref={listRef}
-              className="m-0 mt-2 flex min-h-0 flex-1 list-none flex-col gap-1.5 sm:gap-2 overflow-y-auto overscroll-contain p-0 pr-1"
+              className="m-0 mt-2.5 flex list-none flex-col gap-1.5 sm:gap-2 p-0"
               aria-label={`${category.title} menu items`}
             >
               {category.items.map((item: GenericWheelItem, idx) => {
@@ -260,7 +251,7 @@ const ActiveCategoryStageComponent: React.FC<ActiveCategoryStageProps> = ({
               })}
             </ul>
 
-            <p className="mt-2 shrink-0 px-1.5 mb-0 text-[12px] sm:text-[12.5px] text-[var(--bbw-cocoa)]">
+            <p className="mt-3 px-1.5 mb-0 text-[12px] sm:text-[12.5px] text-[var(--bbw-cocoa)]">
               Tap any item for details. Tap a category in the wheel below to switch.
             </p>
           </div>
