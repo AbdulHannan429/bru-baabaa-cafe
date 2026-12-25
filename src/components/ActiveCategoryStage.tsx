@@ -13,6 +13,7 @@ interface ActiveCategoryStageProps {
   onNext: () => void;
   onSelectItem: (itemIndex: number, item: GenericWheelItem) => void;
   stageRef?: React.RefObject<HTMLElement | null>;
+  headingRef?: React.RefObject<HTMLDivElement | null>;
   mediaFit?: 'contain' | 'cover';
   placeholderIcon?: 'cup' | 'plate';
   skipAnimation?: boolean;
@@ -27,6 +28,7 @@ const ActiveCategoryStageComponent: React.FC<ActiveCategoryStageProps> = ({
   onNext,
   onSelectItem,
   stageRef,
+  headingRef,
   mediaFit = 'contain',
   placeholderIcon = 'cup',
   skipAnimation: _skipAnimation = true,
@@ -82,11 +84,26 @@ const ActiveCategoryStageComponent: React.FC<ActiveCategoryStageProps> = ({
         <ChevronRight className="h-5 w-5" strokeWidth={1.75} aria-hidden="true" />
       </button>
 
-      {/* Stationary item container in normal vertical flow above the sticky wheel */}
+      {/* Stationary item container: Heading -> Image -> Description -> Items on mobile; side-by-side on desktop */}
       <div className="relative w-full select-none">
-        <div className="grid w-full grid-cols-1 lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)] lg:items-start lg:gap-12">
-          {/* Left / Top: Stationary category image with mobile arrows centered on the photo */}
-          <div className="relative flex h-[200px] sm:h-[240px] lg:h-[360px] w-full shrink-0 items-center justify-center px-11 lg:px-0">
+        <div className="grid w-full grid-cols-1 lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)] lg:grid-rows-[auto_auto_minmax(0,1fr)] lg:items-start lg:gap-x-12">
+          {/* 1. Category heading & counter (aligned near top on scroll) */}
+          <div
+            ref={headingRef}
+            className="order-1 pb-2 lg:order-none lg:col-start-2 lg:row-start-1 lg:pb-0 lg:pt-4 scroll-mt-[calc(env(safe-area-inset-top,0px)+14px)]"
+          >
+            <div className="flex items-baseline justify-between gap-4">
+              <h2 className="font-playfair m-0 text-[24px] sm:text-[28px] lg:text-[32px] font-bold leading-[1.15] text-[var(--bbw-ink)]">
+                {category.title}
+              </h2>
+              <span className="shrink-0 text-[12px] tracking-[0.06em] text-[var(--bbw-cocoa)] tabular-nums">
+                {activeIndex + 1} / {totalCount}
+              </span>
+            </div>
+          </div>
+
+          {/* 2. Category image with mobile Prev/Next arrows centered on the photo */}
+          <div className="order-2 relative flex h-[144px] sm:h-[184px] lg:order-none lg:col-start-1 lg:row-start-1 lg:row-span-3 lg:h-[360px] w-full shrink-0 items-center justify-center px-11 lg:px-0">
             <button
               type="button"
               data-stage-arrow="true"
@@ -110,7 +127,7 @@ const ActiveCategoryStageComponent: React.FC<ActiveCategoryStageProps> = ({
               {showImage && stageImageSrc ? (
                 <div className="relative z-10 flex h-full w-full items-center justify-center">
                   {isCover ? (
-                    <div className="aspect-[4/3] h-[164px] sm:h-[202px] lg:h-auto lg:w-[96%] lg:max-w-[340px] max-w-full overflow-hidden rounded-2xl border border-[var(--bbw-line)] bg-[var(--bbw-soft)] shadow-[0_18px_32px_-20px_rgba(43,26,18,0.45)]">
+                    <div className="aspect-[4/3] h-[132px] sm:h-[168px] lg:h-auto lg:w-[96%] lg:max-w-[340px] max-w-full overflow-hidden rounded-2xl border border-[var(--bbw-line)] bg-[var(--bbw-soft)] shadow-[0_18px_32px_-20px_rgba(43,26,18,0.45)]">
                       <OptimizedImage
                         src={stageImageSrc}
                         fallbackSrc={category.image}
@@ -129,7 +146,7 @@ const ActiveCategoryStageComponent: React.FC<ActiveCategoryStageProps> = ({
                       />
                     </div>
                   ) : (
-                    <div className="flex h-[164px] w-[164px] sm:h-[204px] sm:w-[204px] lg:h-[330px] lg:w-[330px] items-center justify-center">
+                    <div className="flex h-[132px] w-[132px] sm:h-[168px] sm:w-[168px] lg:h-[330px] lg:w-[330px] items-center justify-center">
                       <OptimizedImage
                         src={stageImageSrc}
                         fallbackSrc={category.image}
@@ -151,10 +168,10 @@ const ActiveCategoryStageComponent: React.FC<ActiveCategoryStageProps> = ({
                   )}
                 </div>
               ) : (
-                <div className="flex h-36 w-36 sm:h-44 sm:w-44 lg:h-52 lg:w-52 items-center justify-center rounded-full border border-[var(--bbw-line)] bg-[var(--bbw-soft)]/50">
+                <div className="flex h-28 w-28 sm:h-36 sm:w-36 lg:h-52 lg:w-52 items-center justify-center rounded-full border border-[var(--bbw-line)] bg-[var(--bbw-soft)]/50">
                   <span
                     aria-hidden="true"
-                    className="font-playfair text-[72px] sm:text-[84px] lg:text-[96px] font-bold leading-none text-[var(--bbw-caramel)]"
+                    className="font-playfair text-[58px] sm:text-[72px] lg:text-[96px] font-bold leading-none text-[var(--bbw-caramel)]"
                   >
                     {category.image ? category.title.charAt(0) : '+'}
                   </span>
@@ -163,24 +180,17 @@ const ActiveCategoryStageComponent: React.FC<ActiveCategoryStageProps> = ({
             </div>
           </div>
 
-          {/* Right / Bottom: Heading & natural vertical scrolling item list */}
-          <div className="min-w-0 pt-2 lg:pt-4">
-            <div className="border-b border-[var(--bbw-line)] pb-2.5 sm:pb-3">
-              <div className="flex items-baseline justify-between gap-4">
-                <h2 className="font-playfair m-0 text-[24px] sm:text-[28px] lg:text-[32px] font-bold leading-[1.15] text-[var(--bbw-ink)]">
-                  {category.title}
-                </h2>
-                <span className="shrink-0 text-[12px] tracking-[0.06em] text-[var(--bbw-cocoa)] tabular-nums">
-                  {activeIndex + 1} / {totalCount}
-                </span>
-              </div>
-              <p className="mt-1 mb-0 text-[14px] sm:text-[15px] leading-[1.5] text-[var(--bbw-cocoa)]">
-                {category.description}
-              </p>
-            </div>
+          {/* 3. Category description */}
+          <div className="order-3 min-w-0 border-b border-[var(--bbw-line)] pb-2 sm:pb-3 pt-1 lg:order-none lg:col-start-2 lg:row-start-2">
+            <p className="m-0 text-[13.5px] sm:text-[15px] leading-[1.45] sm:leading-[1.5] text-[var(--bbw-cocoa)]">
+              {category.description}
+            </p>
+          </div>
 
+          {/* 4. Menu items list */}
+          <div className="order-4 min-w-0 lg:order-none lg:col-start-2 lg:row-start-3">
             <ul
-              className="m-0 mt-2.5 flex list-none flex-col gap-1.5 sm:gap-2 p-0"
+              className="m-0 mt-2 sm:mt-2.5 flex list-none flex-col gap-1.5 sm:gap-2 p-0"
               aria-label={`${category.title} menu items`}
             >
               {category.items.map((item: GenericWheelItem, idx) => {

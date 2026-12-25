@@ -81,7 +81,9 @@ export function App() {
   const [foodDirection, setFoodDirection] = useState<1 | -1>(1);
   const [pauseSignal, setPauseSignal] = useState<number>(0);
   const [selectedItemIndex, setSelectedItemIndex] = useState<number | null>(null);
+  const [scrollRequest, setScrollRequest] = useState<number>(0);
   const stageRef = useRef<HTMLElement | null>(null);
+  const headingRef = useRef<HTMLDivElement | null>(null);
   const overridesRef = useRef<ItemPhotoOverridesMap>(photoOverrides);
   const categoriesRef = useRef<CategoryRecord[]>(catalogCategories);
   const itemsRef = useRef<MenuItemRecord[]>(catalogItems);
@@ -315,6 +317,46 @@ export function App() {
     setSelectedItemIndex(null);
   }, []);
 
+  const scrollToCategoryHeading = useCallback(() => {
+    const target = headingRef.current ?? stageRef.current;
+    if (!target) return;
+
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+    // Account for iPhone/Android safe-area top inset applied on <html>
+    const htmlPaddingTop =
+      parseFloat(window.getComputedStyle(document.documentElement).paddingTop) || 0;
+    const safeTopOffset = htmlPaddingTop + (window.innerWidth < 640 ? 14 : 20);
+
+    const rect = target.getBoundingClientRect();
+    const targetTop = Math.max(0, window.scrollY + rect.top - safeTopOffset);
+
+    if (Math.abs(window.scrollY - targetTop) < 8) return;
+
+    window.scrollTo({
+      top: targetTop,
+      behavior: prefersReduced ? 'auto' : 'smooth',
+    });
+  }, []);
+
+  // Wait two frames so the newly selected category DOM is laid out before measuring its scroll offset
+  useEffect(() => {
+    if (scrollRequest === 0) return;
+    let raf1 = 0;
+    let raf2 = 0;
+    raf1 = window.requestAnimationFrame(() => {
+      raf2 = window.requestAnimationFrame(() => {
+        scrollToCategoryHeading();
+      });
+    });
+    return () => {
+      window.cancelAnimationFrame(raf1);
+      window.cancelAnimationFrame(raf2);
+    };
+  }, [scrollRequest, activeTab, activeCategoryIndex, scrollToCategoryHeading]);
+
   const handleSelectCategory = useCallback(
     (index: number, _fromActiveTap = false, fromAutoRotate = false) => {
       const list = isDrinks ? drinkWheelCategories : foodWheelCategories;
@@ -334,6 +376,7 @@ export function App() {
       }
       if (!fromAutoRotate) {
         setSelectedItemIndex(null);
+        setScrollRequest((n) => n + 1);
       }
     },
     [drinkWheelCategories, foodWheelCategories, isDrinks]
@@ -485,6 +528,7 @@ export function App() {
                   onNext={handleStageNext}
                   onSelectItem={handleSelectItem}
                   stageRef={stageRef}
+                  headingRef={headingRef}
                   mediaFit={isDrinks ? 'contain' : 'cover'}
                   placeholderIcon={isDrinks ? 'cup' : 'plate'}
                   skipAnimation={true}
